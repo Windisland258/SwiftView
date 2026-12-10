@@ -22,7 +22,7 @@
 - **视频**：Media Foundation 显卡硬解，PotPlayer 式按键，逐帧、长按 3 倍速、截图（带时间轴）、打点导出 Premiere CSV、ffmpeg 无损快剪、缩略图悬停扫帧。
 - **互通**：缩略图直接拖进 Premiere / PS / 微信；多选 Ctrl+C 复制文件。
 - **外观**：普通 / 暗黑护眼 / 专业剪辑 / 自定义（可用图片作背景）4 套主题，颜色都能改；全部快捷键可自定义。
-- **隐私**：不记录、不显示任何最近打开的文件。
+- **历史记录**：主页显示最近打开的文件夹和文件，视频从上次看到的位置继续播放。默认开启，可在 设置 → 常规 关闭（关闭即清空，不再记录）。
 
 ## 下载与使用
 1. 到 [Releases](../../releases) 下载 `SwiftView.exe`，放到任意文件夹直接运行（Windows 10 / 11 x64）。
@@ -141,6 +141,7 @@ SWIFTVIEW_BENCH_FILE="a.jpg;b.png" SWIFTVIEW_BENCH_DIR=D:\pics cargo test --rele
 ## 配置与数据
 - 设置面板（Ctrl+, 或顶栏齿轮）能改所有选项；也可直接编辑 `%APPDATA%\SwiftView\config.toml`。exe 旁边放一个 `SwiftView.toml` 即为便携模式。
 - 缩略图缓存：`%LOCALAPPDATA%\SwiftView\thumbs.redb`（位置和上限可改，可一键清空）。
+- 历史记录：配置目录下 `history.json`（关闭历史记录时自动删除）。
 - 视频标记、精选：配置目录下 `marks.json`；文件夹排序记忆：`folder-sort.json`。都可以在设置 → 缓存里清空。
 - 运行日志：exe 旁边的 `SwiftView.log`（不可写时在 `%TEMP%`，每次启动覆盖），出问题时把它发给开发者即可。
 

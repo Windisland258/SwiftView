@@ -24,6 +24,9 @@ pub enum Icon {
     Grid,
     Chevron,
     ChevronDown,
+    Folder,
+    Film,
+    Clock,
 }
 
 pub fn paint(p: &Painter, r: Rect, icon: Icon, color: Color32) {
@@ -111,6 +114,20 @@ pub fn paint(p: &Painter, r: Rect, icon: Icon, color: Color32) {
             line(&[(9.5, 4.5), (13.5, 4.5)]);
             line(&[(9.5, 8.0), (12.5, 8.0)]);
             line(&[(9.5, 11.5), (11.5, 11.5)]);
+        }
+        Icon::Folder => {
+            p.add(Shape::line(
+                [(2.5, 4.0), (6.3, 4.0), (7.8, 5.6), (13.5, 5.6), (13.5, 12.5), (2.5, 12.5), (2.5, 4.0)].iter().map(|&(x, y)| at(x, y)).collect(),
+                st,
+            ));
+        }
+        Icon::Film => {
+            p.rect_stroke(Rect::from_min_max(at(2.5, 3.5), at(13.5, 12.5)), CornerRadius::same((1.6 * k) as u8), st, egui::StrokeKind::Middle);
+            p.add(Shape::convex_polygon(vec![at(6.6, 5.6), at(10.8, 8.0), at(6.6, 10.4)], color, Stroke::NONE));
+        }
+        Icon::Clock => {
+            p.circle_stroke(at(8.0, 8.0), 5.6 * k, st);
+            line(&[(8.0, 4.8), (8.0, 8.0), (10.3, 9.4)]);
         }
         Icon::Grid => {
             for (x, y) in [(3.0, 3.0), (8.8, 3.0), (3.0, 8.8), (8.8, 8.8)] {

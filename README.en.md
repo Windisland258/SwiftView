@@ -24,7 +24,7 @@ One portable exe. Huge photos open instantly; thumbnails, video, compare and cul
 - **Video**: Media Foundation hardware decoding, PotPlayer-style keys, frame stepping, hold → for 3× speed, screenshots with a timeline overlay, markers exported as Premiere CSV, lossless ffmpeg trimming, hover scrubbing on thumbnails.
 - **Works with other apps**: drag thumbnails straight into Premiere, Photoshop or chat apps; Ctrl+C on a multi-selection copies the files.
 - **Looks**: Light / Dark (eye-care) / Studio (video-editor style) / Custom (with your own background image) themes, all recolorable; every shortcut is customizable.
-- **Privacy**: no recent-files history is ever recorded or shown.
+- **History**: the home page lists recently opened folders and files, and videos resume where you left off. On by default; turn it off in Settings → 常规 (General), which also wipes it.
 
 ## Download & setup
 1. Download `SwiftView.exe` from [Releases](../../releases) and run it from any folder (Windows 10 / 11, x64). No installer.
@@ -125,6 +125,7 @@ Architecture notes (Chinese): [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 ## Configuration & data
 - Everything is in the Settings panel (Ctrl+, or the gear icon); the file is `%APPDATA%\SwiftView\config.toml`. Put a `SwiftView.toml` next to the exe for portable mode.
 - Thumbnail cache: `%LOCALAPPDATA%\SwiftView\thumbs.redb` (location and size limit configurable).
+- History: `history.json` in the config folder (deleted when history is turned off).
 - Markers and picks: `marks.json` in the config folder; folder sort memory: `folder-sort.json`. All can be cleared in Settings → 缓存 (Cache).
 - Log: `SwiftView.log` next to the exe (or in `%TEMP%`), overwritten on each start.
 

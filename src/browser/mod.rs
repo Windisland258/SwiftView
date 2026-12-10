@@ -1,6 +1,6 @@
 //! 浏览模式（类 FastStone）：左侧快捷位置 / 收藏 / 文件夹树，顶部路径栏 + 排序 / 搜索 / 缩略图大小，
 //! 中间虚拟滚动的缩略图网格（只为可见行布局与请求缩略图，万张图也不卡）。
-//! 无参数启动时显示干净的主页（不记录、不展示任何最近打开的历史）。
+//! 无参数启动时显示主页（历史记录开着时列出最近的文件夹 / 文件）。
 
 pub mod icons;
 
@@ -89,6 +89,9 @@ pub enum BAction {
     Batch(MenuAction, Vec<PathBuf>),
     /// 把文件拖到其他软件
     DragOut(Vec<PathBuf>),
+    /// 主页“最近”里的文件 / 文件夹
+    OpenPath(PathBuf),
+    ClearHistory,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -139,6 +142,9 @@ pub struct Browser {
     places: Vec<Place>,
     drives: Vec<PathBuf>,
     logo: Option<egui::TextureHandle>,
+    /// 主页“最近”列表（由 App 在历史变化后刷新）
+    pub recent: Vec<crate::history::Recent>,
+    pub recent_gen: u64,
     /// 悬停扫帧：每个视频 10 段的小图（最近用过的几个视频）
     scrub_frames: HashMap<PathBuf, Vec<Option<egui::TextureHandle>>>,
     scrub_lru: std::collections::VecDeque<PathBuf>,
@@ -209,6 +215,8 @@ impl Browser {
             places: known_places(),
             drives: drives(),
             logo: None,
+            recent: Vec::new(),
+            recent_gen: u64::MAX,
         }
     }
 
@@ -1300,14 +1308,58 @@ impl Browser {
                             out.push(BAction::PickFile);
                         }
                     });
+                    let tw = 172.0;
+                    let per = (((w + 10.0) / (tw + 10.0)).floor() as usize).max(1);
+                    if cfg.history {
+                        let roww = per as f32 * (tw + 10.0) - 10.0;
+                        ui.add_space(30.0);
+                        ui.allocate_ui_with_layout(vec2(roww, 18.0), Layout::left_to_right(Align::Center), |ui| {
+                            ui.label(RichText::new("最近").font(font(12.5)).color(t::text3()));
+                            if !self.recent.is_empty() {
+                                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                    let b = egui::Button::new(RichText::new("清空").font(font(12.0)).color(t::text3())).frame(false);
+                                    if ui.add(b).on_hover_text("清空最近记录和视频播放位置").clicked() {
+                                        out.push(BAction::ClearHistory);
+                                    }
+                                });
+                            }
+                        });
+                        ui.add_space(8.0);
+                        for dirs in [true, false] {
+                            let row: Vec<_> = self.recent.iter().filter(|r| r.dir == dirs).take(per).collect();
+                            if row.is_empty() {
+                                continue;
+                            }
+                            ui.horizontal(|ui| {
+                                ui.spacing_mut().item_spacing.x = 10.0;
+                                for r in row {
+                                    let ic = if r.dir {
+                                        Icon::Folder
+                                    } else if crate::video::is_video_path(&r.path) {
+                                        Icon::Film
+                                    } else {
+                                        Icon::Picture
+                                    };
+                                    if tile(ui, ic, &display_name(&r.path), vec2(tw, 64.0)).on_hover_text(r.path.display().to_string()).clicked() {
+                                        out.push(BAction::OpenPath(r.path.clone()));
+                                    }
+                                }
+                            });
+                            ui.add_space(10.0);
+                        }
+                        ui.horizontal(|ui| {
+                            paint_icon(ui, Icon::Clock, 13.0, t::text3());
+                            ui.add_space(2.0);
+                            let msg = if self.recent.is_empty() { "打开过的文件夹和文件会显示在这里 · 历史记录可在 设置 → 常规 关闭" } else { "历史记录已开启 · 可在 设置 → 常规 关闭" };
+                            ui.label(RichText::new(msg).font(font(12.0)).color(t::text3()));
+                        });
+                    }
                     ui.add_space(30.0);
                     ui.label(RichText::new("位置").font(font(12.5)).color(t::text3()));
                     ui.add_space(8.0);
                     let mut tiles: Vec<(Icon, String, PathBuf)> = self.places.iter().map(|p| (p.icon, p.label.clone(), p.path.clone())).collect();
                     tiles.extend(cfg.favorites.iter().map(|f| (Icon::Star, display_name(Path::new(f)), PathBuf::from(f))));
                     tiles.extend(self.drives.iter().map(|d| (Icon::Drive, drive_label(d), d.clone())));
-                    let tw = 172.0;
-                    let per = (((w + 10.0) / (tw + 10.0)).floor() as usize).max(1);
                     for chunk in tiles.chunks(per) {
                         ui.horizontal(|ui| {
                             ui.spacing_mut().item_spacing.x = 10.0;

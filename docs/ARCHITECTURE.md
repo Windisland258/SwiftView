@@ -25,6 +25,7 @@ swiftview/
    ├─ shot.rs           视频截图（ab_glyph 画时间轴叠加层）、标记 CSV 导出
    ├─ clip.rs           查找 ffmpeg、无损快剪
    ├─ marks.rs          视频标记与精选（marks.json，后台写盘）
+   ├─ history.rs        历史记录：最近文件夹/文件、视频续播位置（history.json，可关闭）
    ├─ meta/             EXIF、ICC 名称、AI 生成参数、视频 / 音频流参数
    ├─ drawer.rs         Metadata 抽屉
    ├─ hud.rs            角落 HUD、Toast、加载条、错误卡片

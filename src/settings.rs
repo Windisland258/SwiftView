@@ -12,6 +12,7 @@ pub struct Stats {
     pub mem_cache_bytes: u64,
     pub video_marks: usize,
     pub picks: usize,
+    pub history: usize,
     pub assoc_registered: bool,
 }
 
@@ -49,6 +50,9 @@ pub struct SettingsOut {
     pub keys_changed: bool,
     pub clear_marks: bool,
     pub clear_picks: bool,
+    pub clear_history: bool,
+    /// 历史记录开关被切换
+    pub history_toggled: bool,
     /// Some(true) = 登记到系统，Some(false) = 取消登记
     pub assoc: Option<bool>,
     pub open_default_apps: bool,
@@ -235,6 +239,20 @@ fn general(ui: &mut Ui, cfg: &mut Config, st: &Stats, out: &mut SettingsOut) {
         }
     });
     row(ui, "删除", |ui| out.changed |= check(ui, &mut cfg.delete_with_x, "X 键也可删除到回收站"));
+    heading(ui, "隐私");
+    row(ui, "历史记录", |ui| {
+        if check(ui, &mut cfg.history, "记住最近打开的文件夹、文件和视频播放位置") {
+            out.changed = true;
+            out.history_toggled = true;
+        }
+    });
+    row(ui, "", |ui| {
+        let tip = if cfg.history { format!("已记录 {} 条 · 关闭后会立即清空，不再记录", st.history) } else { "已关闭：不记录任何浏览历史".to_string() };
+        ui.label(RichText::new(tip).font(font(12.0)).color(t::text3()));
+        if cfg.history && st.history > 0 && ui.add(Button::new(RichText::new("清空").font(font(12.5))).min_size(vec2(52.0, 24.0))).clicked() {
+            out.clear_history = true;
+        }
+    });
     heading(ui, "显示");
     row(ui, "切图动画", |ui| out.changed |= check(ui, &mut cfg.crossfade, "淡入淡出"));
     row(ui, "色彩管理", |ui| {
@@ -692,7 +710,7 @@ fn cache(ui: &mut Ui, cfg: &mut Config, st: &Stats, out: &mut SettingsOut) {
 fn about(ui: &mut Ui) {
     heading(ui, "关于");
     let cfg_path = crate::config::path();
-    ui.label(RichText::new(format!("SwiftView {}  ·  不记录任何浏览历史", env!("CARGO_PKG_VERSION"))).font(font(13.0)).color(t::text2()));
+    ui.label(RichText::new(format!("SwiftView {}  ·  所有数据只存在本机", env!("CARGO_PKG_VERSION"))).font(font(13.0)).color(t::text2()));
     ui.horizontal(|ui| {
         ui.label(RichText::new(format!("配置文件：{}", cfg_path.display())).font(font(12.0)).color(t::text3()));
         if ui.add(Button::new(RichText::new("打开位置").font(font(12.0))).min_size(vec2(0.0, 22.0))).clicked() {

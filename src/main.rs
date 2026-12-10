@@ -36,6 +36,7 @@ mod theme;
 mod util;
 mod keymap;
 mod marks;
+mod history;
 mod video;
 mod videobar;
 mod view;

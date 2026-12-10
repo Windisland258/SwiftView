@@ -156,6 +156,7 @@ pub struct App {
     quiet_rescan: bool,
     keymap: crate::keymap::Keymap,
     marks: crate::marks::Marks,
+    history: crate::history::History,
     csv_rx: Option<Receiver<Result<PathBuf, String>>>,
     settings_ui: crate::settings::UiState,
     /// 按住“前进”键：短按松手 +5 秒，长按临时 3 倍速
@@ -198,6 +199,7 @@ impl App {
         let thumbs = Thumbs::new(waker.clone(), cfg.thumb_cache_mb, &cfg.cache_dir);
         let keymap = crate::keymap::Keymap::build(&cfg.keys);
         cfg.apply_theme(false);
+        let history = crate::history::History::load(cfg.history);
         Self {
             ops: Ops::new(waker.clone()),
             waker,
@@ -270,6 +272,7 @@ impl App {
             quiet_rescan: false,
             keymap,
             marks: crate::marks::Marks::load(),
+            history,
             csv_rx: None,
             settings_ui: Default::default(),
             fwd_hold: None,
@@ -292,8 +295,10 @@ impl App {
     pub fn open_path(&mut self, path: PathBuf) {
         let path = std::path::absolute(&path).unwrap_or(path);
         if path.is_dir() {
+            self.history.add(&path, true);
             self.browse_to(path, true);
         } else {
+            self.remember_file(&path);
             self.screen = Screen::Viewer;
             self.files.clear();
             self.dirs.clear();
@@ -379,6 +384,7 @@ impl App {
     fn open_index(&mut self, i: usize) {
         let Some(e) = self.files.get(i) else { return };
         let path = e.path.clone();
+        self.remember_file(&path);
         self.screen = Screen::Viewer;
         // 看图时暂停后台缩略图，把硬盘让给当前图
         self.thumbs.want(Vec::new());
@@ -406,6 +412,7 @@ impl App {
 
     /// 停止播放并释放文件（删除 / 重命名 / 移动前必须调用）
     fn stop_video(&mut self) {
+        self.remember_video_pos();
         self.video_preview = None;
         self.preview_tex = None;
         self.preview_want = None;
@@ -419,6 +426,24 @@ impl App {
         self.fwd_hold = None;
         self.step_back_at = None;
         self.clip = (None, None);
+    }
+
+    /// 最近：文件所在文件夹 + 文件本身
+    fn remember_file(&mut self, path: &Path) {
+        if let Some(d) = path.parent() {
+            self.history.add(d, true);
+        }
+        self.history.add(path, false);
+    }
+
+    /// 历史记录开着时记住视频看到哪儿
+    fn remember_video_pos(&mut self) {
+        if let Some(v) = &self.video {
+            let st = v.status();
+            if st.loaded && st.error.is_none() {
+                self.history.set_position(&v.path, st.position, st.duration);
+            }
+        }
     }
 
     fn release_file(&mut self, p: &Path) {
@@ -441,6 +466,15 @@ impl App {
             || st.error != self.video_status.error
             || st.seeking != self.video_status.seeking;
         let just_ended = st.ended && !self.video_status.ended && !st.looping;
+        if st.loaded && !self.video_status.loaded && st.error.is_none() && st.position < 1.0
+            && let Some(t) = self.history.position(&path)
+            && t < st.duration - 1.0
+        {
+            if let Some(v) = &self.video {
+                v.seek(t, false);
+            }
+            self.toast(format!("从 {} 继续播放", crate::shot::clock(t)));
+        }
         if st.seeking {
             self.seek_since.get_or_insert_with(Instant::now);
         } else {
@@ -1225,6 +1259,7 @@ impl App {
     }
 
     fn set_current(&mut self, path: PathBuf, size: Option<u64>) {
+        self.remember_video_pos();
         self.video = None;
         self.video_preview = None;
         self.preview_tex = None;
@@ -1402,6 +1437,7 @@ impl App {
             self.toast(format!("已复制到 {dir_name}"));
         } else {
             self.marks.rename(&e.path, &to);
+            self.history.rename(&e.path, &to);
             self.ops.submit(Action::Moved { entry: e, index: i, to });
             self.remove_at(i);
             self.toast(format!("已移至 {dir_name}"));
@@ -1477,6 +1513,7 @@ impl App {
             } else {
                 self.release_file(&e.path);
                 self.marks.rename(&e.path, &to);
+                self.history.rename(&e.path, &to);
                 group.push(Action::Moved { entry: e, index: i, to });
                 self.remove_at(i);
             }
@@ -1710,6 +1747,7 @@ impl App {
             Action::Moved { entry, index, to } => {
                 self.toast("已撤销移动");
                 self.marks.rename(&to, &entry.path);
+                self.history.rename(&to, &entry.path);
                 self.pending_restore = vec![(entry, index)];
             }
             Action::CopyFile { .. } => self.toast("已撤销复制"),
@@ -1721,6 +1759,7 @@ impl App {
                         Action::Trashed { entry, index } => Some((entry, index)),
                         Action::Moved { entry, index, to } => {
                             self.marks.rename(&to, &entry.path);
+                            self.history.rename(&to, &entry.path);
                             Some((entry, index))
                         }
                         _ => None,
@@ -1844,6 +1883,7 @@ impl App {
         }
         self.files_gen += 1;
         self.marks.rename(from, to);
+        self.history.rename(from, to);
         self.loader.forget(from);
         self.browser.forget_thumb(from);
         if self.current.as_deref() == Some(from) {
@@ -1991,6 +2031,19 @@ impl App {
                 }
             }
             BAction::Home => self.go_home(),
+            BAction::OpenPath(p) => {
+                if p.exists() {
+                    self.open_path(p);
+                } else {
+                    self.toast("找不到了，可能已被移动或删除");
+                    self.browser.recent_gen = u64::MAX;
+                }
+            }
+            BAction::ClearHistory => {
+                self.history.clear();
+                self.toast("已清空历史记录");
+                self.request_redraw();
+            }
             BAction::OpenFile(i) => self.open_index(i),
             BAction::Sort(s) => self.set_sort(s),
             BAction::ThumbSize(n) => {
@@ -2127,6 +2180,14 @@ impl App {
         }
         if o.open_default_apps {
             crate::assoc::open_settings();
+        }
+        if o.history_toggled {
+            self.history.set_enabled(self.cfg.history);
+            self.toast(if self.cfg.history { "已开启历史记录" } else { "已关闭历史记录，并清空了已有记录" });
+        }
+        if o.clear_history {
+            self.history.clear();
+            self.toast("已清空历史记录");
         }
         if o.clear_picks {
             self.marks.clear_picks();
@@ -2652,6 +2713,7 @@ impl App {
             folder_sorts: self.sorts.len(),
             video_marks: self.marks.video_count(),
             picks: self.marks.pick_count(),
+            history: self.history.count(),
             assoc_registered: crate::assoc::is_registered(),
             mem_cache_bytes: self.loader.cached_bytes() as u64,
         });
@@ -2687,6 +2749,10 @@ impl App {
         };
         let hold_scale = self.cfg.hold_scale;
         let mut cmp_out = Vec::new();
+        if screen == Screen::Browser && self.dir.is_none() && self.browser.recent_gen != self.history.version {
+            self.browser.recent = self.history.recent(8);
+            self.browser.recent_gen = self.history.version;
+        }
 
         let Some(g) = self.gfx.as_mut() else { return };
         let gpu = &mut g.gpu;

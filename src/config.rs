@@ -1,5 +1,5 @@
 //! 明文 TOML 配置。便携模式：exe 同目录存在 SwiftView.toml 时用它；
-//! 否则放在 %APPDATA%\SwiftView\config.toml。隐私：这里不记录任何浏览历史。
+//! 否则放在 %APPDATA%\SwiftView\config.toml。浏览历史另存在 history.json（可在设置里关闭）。
 
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -59,6 +59,8 @@ pub struct Config {
     pub backdrop: String,
     /// 背景图片上的暗化 / 提亮程度 0~0.9
     pub backdrop_dim: f32,
+    /// 记录最近打开的文件夹 / 文件和视频播放位置（默认开，可关）
+    pub history: bool,
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq)]
@@ -100,6 +102,7 @@ impl Default for Config {
             custom_dark: true,
             backdrop: String::new(),
             backdrop_dim: 0.45,
+            history: true,
         }
     }
 }
