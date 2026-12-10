@@ -1,0 +1,90 @@
+# SwiftView 架构设计
+
+## 1. 目录结构
+
+```
+swiftview/
+├─ Cargo.toml                  单 crate，release: LTO + strip，产物为单个绿色 exe
+├─ assets/                     图标与 Windows 资源（build.rs 嵌入 exe）
+├─ docs/                       架构说明、截图
+└─ src/
+   ├─ main.rs           入口：解析参数 → 立即投递首图解码 → 并行建窗口
+   ├─ app.rs            事件循环与状态机：浏览 / 看图 / 对比三个界面、输入、渲染调度、文件操作
+   ├─ view.rs           视图数学：适应窗口、锚点缩放、平移约束、长按 1:1 映射
+   ├─ browser/          内置资源管理器：目录树、收藏、虚拟化缩略图网格、多选、过滤栏、矢量图标
+   ├─ compare.rs        对比模式：2~4 格布局、同步缩放 / 平移 / 长按 1:1
+   ├─ thumbs.rs         缩略图流水线（WIC 缩放解码 → JPEG → redb）
+   ├─ store.rs          redb 缩略图库、文件夹排序记忆
+   ├─ scan/             目录枚举（FindFirstFileExW）与自然排序
+   ├─ decode/           解码：zune-jpeg / png / image / WIC 兜底 / 动图 / 内嵌预览 / EXIF 转正 / 降采样
+   ├─ loader/           解码线程池 + Generation 取消 + 字节预算 LRU
+   ├─ color.rs          ICC 色彩管理（qcms，显示器 ICC 跟随窗口所在屏幕）
+   ├─ gpu/              wgpu：设备 / 交换链、分块纹理 + GPU Mipmap + 显存 LRU
+   ├─ video.rs          Media Foundation 播放（帧服务器模式，D3D11 读回）、进度条预览读取器
+   ├─ videobar.rs       视频控制条、标记点、入出点、倍速角标
+   ├─ shot.rs           视频截图（ab_glyph 画时间轴叠加层）、标记 CSV 导出
+   ├─ clip.rs           查找 ffmpeg、无损快剪
+   ├─ marks.rs          视频标记与精选（marks.json，后台写盘）
+   ├─ meta/             EXIF、ICC 名称、AI 生成参数、视频 / 音频流参数
+   ├─ drawer.rs         Metadata 抽屉
+   ├─ hud.rs            角落 HUD、Toast、加载条、错误卡片
+   ├─ menu.rs           右键菜单（单个 / 多选）与重命名对话框
+   ├─ ops.rs            回收站 / 移动 / 复制（后台线程）与统一撤销栈（支持整组撤销）
+   ├─ keymap.rs         快捷键表（可自定义，存 config [keys]）
+   ├─ settings.rs       设置面板
+   ├─ theme.rs          4 套主题、调色板派生、自定义颜色与背景图
+   ├─ shell.rs          OLE 拖出到其他软件、复制文件到剪贴板
+   ├─ assoc.rs          登记到“打开方式”和默认应用（HKCU）
+   ├─ config.rs         TOML 配置（支持便携模式）
+   ├─ crash.rs          日志与崩溃弹窗
+   ├─ fonts.rs          运行时加载系统中文字体（微软雅黑），不打包进 exe
+   └─ util.rs           唤醒器、格式化
+```
+
+## 2. 关键 Crate
+
+| 用途 | Crate | 说明 |
+|---|---|---|
+| 窗口 | winit 0.30（经 egui-winit 重导出） | 无边框、自绘边缘缩放 |
+| GPU | wgpu 30（经 egui-wgpu 重导出） | Windows 先试 DX12，失败回退 Vulkan/GL |
+| UI | egui 0.38 + egui-wgpu | 浏览页、抽屉、设置、HUD、对比叠加层 |
+| JPEG | zune-jpeg 0.5 | 纯 Rust SIMD，最大 65535px |
+| PNG | png 0.18 | fdeflate 后端，16bit / 调色板统一转 8bit |
+| 其他格式 | image 0.25（gif/webp/bmp/tiff/ico）+ WIC 兜底（HEIC/AVIF 等） | |
+| 并发 | parking_lot、crossbeam-channel、rayon | |
+| Win32 | windows 0.61 | FindFirstFileExW、WIC、ICM、Shell、Media Foundation、OLE、注册表 |
+| 其他 | qcms、redb、toml/serde、trash、ab_glyph、rfd、arboard | |
+
+全部为纯 Rust，或只依赖 Windows 系统 DLL，**不需要 NASM / vcpkg / LLVM**。
+
+## 3. 线程与内存模型
+
+```
+                ┌──────────────── 主线程（UI） ────────────────┐
+ argv ──► main ─┤ winit 事件 → app 状态机 → wgpu 提交 → present │
+                └──▲────────────▲──────────────────┬──────────┘
+                   │ Wake（合并） │ Wake             │ focus(cur, neighbors) / gen+1
+   ┌───────────────┴──┐  ┌───────┴──────────┐  ┌────▼──────────────────────────┐
+   │ dir-scan 线程     │  │ font-load 线程    │  │ 解码线程池（2~4 个 worker）     │
+   │ FindFirstFileExW │  │ 读微软雅黑        │  │ 优先队列：cur=0, +1,-1,+2,+3,-2,+4│
+   │ + 排序 → channel │  └──────────────────┘  │ 出队前丢弃 gen≠当前 的任务       │
+   └──────────────────┘                        │ zune-jpeg/png → EXIF 转正       │
+                                               │ → (>4096) rayon 生成预览层      │
+                                               └────┬──────────────────────────┘
+                                                    ▼
+                         ┌──────── CPU LRU 缓存（字节预算，默认 4 GB）────────┐
+                         │ Arc<DecodedImage{full RGBA8, preview?}>           │
+                         │ 只淘汰预加载窗口以外、最久未用的条目                 │
+                         └───────────────────┬───────────────────────────────┘
+                                             ▼ 主线程上传
+                         ┌──────── GPU（每次只保留当前图）────────────────────┐
+                         │ ≤4096：整图纹理 + GPU Mipmap 链                    │
+                         │ >4096：预览层(≤4096)+Mip 常驻；放大超过预览精度时    │
+                         │        按需上传可见的 2048² 原图分块（每帧≤2块，     │
+                         │        从视口中心向外），显存分块 LRU 上限 40 块     │
+                         └────────────────────────────────────────────────────┘
+```
+
+* **冷启动**：在创建窗口之前就把首图投递给解码线程，窗口 / GPU 初始化与解码并行；目录扫描在另一个线程，首帧不等扫描结果。
+* **取消**：每次切图 generation+1 并清空队列；正在解码的任务完成后，若已不在预加载窗口内就直接丢弃，不进缓存。
+* **画质**：缩小走面积平均预览层 + 三线性 Mipmap；≥200% 用最近邻，1:1 时原点对齐到整像素，保证像素级锐利。
