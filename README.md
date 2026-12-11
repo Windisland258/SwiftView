@@ -25,7 +25,7 @@
 - **历史记录**：主页显示最近打开的文件夹和文件，视频从上次看到的位置继续播放。默认开启，可在 设置 → 常规 关闭（关闭即清空，不再记录）。
 
 ## 下载与使用
-1. 到 [Releases](../../releases) 下载 `SwiftView.exe`，放到任意文件夹直接运行（Windows 10 / 11 x64）。
+1. 到 [Releases](../../releases) 下载 `SwiftView-v1.0.0-win64.zip`，解压后直接运行其中的 exe（Windows 10 / 11 x64）。
 2. 想双击图片就用它打开：设置 → 常规 → 系统 →「登记到“打开方式”和默认应用」，然后在弹出的系统设置里把 SwiftView 设为默认。
 3. 导出视频片段需要 [ffmpeg](https://ffmpeg.org/download.html)：放在 exe 旁边、PATH 里，或任意盘的 `FFmpeg` 文件夹都能自动找到。
 
