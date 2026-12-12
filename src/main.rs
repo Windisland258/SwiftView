@@ -40,6 +40,7 @@ mod history;
 mod video;
 mod videobar;
 mod view;
+mod navui;
 
 use app::{App, UserEvent};
 use egui_winit::winit::event_loop::EventLoop;
@@ -62,6 +63,7 @@ fn main() {
     });
 
     let cfg = config::Config::load();
+    view::set_upscale_max(cfg.upscale_max);
     let color = color::ColorCtx::new(cfg.color_management);
     let budget = (cfg.cache_budget_mb.clamp(256, 1 << 20) as usize) << 20;
     let loader = loader::Loader::new(waker.clone(), budget, color.clone());

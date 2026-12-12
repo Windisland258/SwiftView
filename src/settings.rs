@@ -60,6 +60,7 @@ pub struct SettingsOut {
     pub pick_ffmpeg: bool,
     pub theme_changed: bool,
     pub pick_backdrop: bool,
+    pub upscale_changed: bool,
 }
 
 pub fn show(ctx: &egui::Context, cfg: &mut Config, st: &Stats, ui_st: &mut UiState) -> SettingsOut {
@@ -255,6 +256,18 @@ fn general(ui: &mut Ui, cfg: &mut Config, st: &Stats, out: &mut SettingsOut) {
     });
     heading(ui, "显示");
     row(ui, "切图动画", |ui| out.changed |= check(ui, &mut cfg.crossfade, "淡入淡出"));
+    row(ui, "小图放大", |ui| {
+        let mut v = cfg.upscale_max.round() as u32;
+        if seg(ui, &mut v, &[(1, "不放大"), (2, "最多 2×"), (3, "最多 3×"), (4, "最多 4×"), (0, "铺满窗口")]) {
+            cfg.upscale_max = v as f32;
+            out.changed = true;
+            out.upscale_changed = true;
+        }
+    });
+    row(ui, "", |ui| {
+        ui.label(RichText::new("低分辨率图片和视频自动放大到适应窗口，用双三次插值保持清晰").font(font(12.0)).color(t::text3()));
+    });
+    row(ui, "看图按钮", |ui| out.changed |= check(ui, &mut cfg.nav_buttons, "右上角关闭按钮和左右翻页箭头（鼠标不动时自动隐藏）"));
     row(ui, "色彩管理", |ui| {
         if check(ui, &mut cfg.color_management, "按图片 ICC 与显示器配置转换颜色") {
             out.changed = true;

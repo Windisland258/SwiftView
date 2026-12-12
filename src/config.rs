@@ -61,6 +61,10 @@ pub struct Config {
     pub backdrop_dim: f32,
     /// 记录最近打开的文件夹 / 文件和视频播放位置（默认开，可关）
     pub history: bool,
+    /// 适应窗口时小图 / 小视频最多放大几倍：1.0 = 不放大，0 = 不限
+    pub upscale_max: f32,
+    /// 看图时显示关闭按钮和左右翻页箭头（鼠标静止自动隐藏）
+    pub nav_buttons: bool,
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq)]
@@ -103,6 +107,8 @@ impl Default for Config {
             backdrop: String::new(),
             backdrop_dim: 0.45,
             history: true,
+            upscale_max: 3.0,
+            nav_buttons: true,
         }
     }
 }

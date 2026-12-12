@@ -90,6 +90,8 @@ pub struct App {
     loading_since: Instant,
     last_mouse: Instant,
     cursor_hidden: bool,
+    /// 指针停在关闭 / 翻页按钮上
+    nav_hover: bool,
     pending_restore: Vec<(FileEntry, usize)>,
 
     scan_rx: Option<Receiver<ScanResult>>,
@@ -218,6 +220,7 @@ impl App {
             loading_since: Instant::now(),
             last_mouse: Instant::now(),
             cursor_hidden: false,
+            nav_hover: false,
             pending_restore: Vec::new(),
             scan_rx: None,
             font_rx: Some(crate::fonts::load_async()),
@@ -1258,6 +1261,27 @@ impl App {
         (1.0 - (idle - 2.0) / 0.3).clamp(0.0, 1.0)
     }
 
+    /// 关闭按钮 / 翻页箭头的透明度：鼠标动过就显示，静止 2 秒淡出
+    fn nav_alpha(&self, now: Instant) -> f32 {
+        if !self.cfg.nav_buttons
+            || self.screen != Screen::Viewer
+            || self.modal_open()
+            || self.cursor_hidden
+            || self.hold.is_some()
+            || self.panning.is_some()
+            || self.current.is_none()
+        {
+            return 0.0;
+        }
+        crate::navui::alpha(now.saturating_duration_since(self.last_mouse).as_secs_f32(), self.nav_hover)
+    }
+
+    /// 小图 / 小视频放大显示时用双三次插值
+    fn smooth_upscale(&self) -> bool {
+        let Some(img) = self.img_size() else { return false };
+        self.cfg.upscale_max != 1.0 && self.view.scale > 1.0 && fit_scale(img, self.win()) > 1.0001 && (self.view.mode == Mode::Fit || self.view.scale < 6.0)
+    }
+
     fn set_current(&mut self, path: PathBuf, size: Option<u64>) {
         self.remember_video_pos();
         self.video = None;
@@ -2125,6 +2149,11 @@ impl App {
     }
 
     fn on_settings(&mut self, o: crate::settings::SettingsOut) {
+        if o.upscale_changed {
+            crate::view::set_upscale_max(self.cfg.upscale_max);
+            self.refit_or_clamp();
+            self.request_redraw();
+        }
         if let Some(v) = &self.video
             && v.status().looping != self.cfg.video_loop
         {
@@ -2721,6 +2750,11 @@ impl App {
         let viewer_menu = self.viewer_menu;
         let has_current = self.current.is_some();
         let bar_alpha = self.video_bar_alpha(now);
+        let nav_alpha = self.nav_alpha(now);
+        let nav_prev = self.index.is_some_and(|i| i > 0);
+        let nav_next = self.index.is_some_and(|i| i + 1 < self.files.len());
+        let mut nav_out = crate::navui::NavOut::default();
+        let smooth = self.smooth_upscale();
         let vstatus = self.video_status.clone();
         let preview_tex = self.preview_tex.clone();
         let show_spinner = self.seek_since.is_some_and(|t| now.duration_since(t) > Duration::from_millis(150)) && screen == Screen::Viewer;
@@ -2766,6 +2800,7 @@ impl App {
                 scale: self.view.scale,
                 bg: crate::theme::canvas(),
                 checker: [crate::theme::checker_a(), crate::theme::checker_b()],
+                smooth,
             },
         );
 
@@ -2838,6 +2873,10 @@ impl App {
                     if show_spinner {
                         crate::videobar::spinner(ui.ctx(), d.width, overlay.bottom_inset);
                     }
+                    nav_out = crate::navui::show(
+                        ui.ctx(),
+                        &crate::navui::NavIn { alpha: nav_alpha, right_inset: d.width, bottom_inset: overlay.bottom_inset, can_prev: nav_prev, can_next: nav_next },
+                    );
                     if let Some(pos) = viewer_menu.filter(|_| has_current) {
                         let id = viewer_menu_id();
                         let mctx = MenuCtx { slots: &slots, is_dir: false, in_viewer: true, is_video, keymap, picked: cur_picked };
@@ -2901,7 +2940,7 @@ impl App {
                 pending |= rr.prepare(
                     &gpu.device,
                     &gpu.queue,
-                    &ViewParams { viewport: [cell.x, cell.y], origin, scale, bg: crate::theme::canvas(), checker: [crate::theme::checker_a(), crate::theme::checker_b()] },
+                    &ViewParams { viewport: [cell.x, cell.y], origin, scale, bg: crate::theme::canvas(), checker: [crate::theme::checker_a(), crate::theme::checker_b()], smooth: scale > 1.0 && scale <= crate::view::upscale_max() * 1.001 },
                 );
                 cmp_vps.push([x0, y0, x1 - x0, y1 - y0]);
             }
@@ -2977,13 +3016,24 @@ impl App {
             .get(&egui::ViewportId::ROOT)
             .is_some_and(|v| v.repaint_delay.is_zero());
         let bar_fading = bar_alpha > 0.0 && bar_alpha < 1.0;
-        if pending || self.zoom_anim.is_some() || egui_wants || bar_fading {
+        let nav_fading = nav_alpha > 0.0 && nav_alpha < 1.0;
+        if pending || self.zoom_anim.is_some() || egui_wants || bar_fading || nav_fading || nav_out.hovered != self.nav_hover {
             g.window.request_redraw();
         }
         if let Some(t) = copied {
             self.toast(t);
         }
         self.on_video_bar(bar_out);
+        self.nav_hover = nav_out.hovered;
+        if nav_out.close {
+            self.exit_requested = true;
+        } else if nav_out.prev {
+            self.last_mouse = Instant::now();
+            self.go(-1);
+        } else if nav_out.next {
+            self.last_mouse = Instant::now();
+            self.go(1);
+        }
         if close_drawer {
             self.toggle_drawer();
         }
@@ -3202,6 +3252,9 @@ impl App {
     }
 
     fn on_cursor_moved(&mut self, p: V2) {
+        if self.nav_alpha(Instant::now()) < 1.0 {
+            self.request_redraw(); // 让关闭 / 翻页按钮淡入
+        }
         self.last_mouse = Instant::now();
         if self.cursor_hidden
             && let Some(g) = &self.gfx
@@ -3566,7 +3619,14 @@ impl ApplicationHandler<UserEvent> for App {
                 hold_at = Some(at);
             }
         }
-        let deadline = [self.toast.as_ref().map(|t| t.until), self.play.as_ref().map(|p| p.next), hide_at, loading_at, hold_at]
+        // 关闭 / 翻页按钮：到点开始淡出
+        let nav_at = (self.nav_alpha(now) >= 1.0 && !self.nav_hover)
+            .then(|| self.last_mouse + Duration::from_secs_f32(crate::navui::IDLE_S))
+            .filter(|t| *t > now);
+        if self.nav_alpha(now) > 0.0 && nav_at.is_none() && !self.nav_hover {
+            self.request_redraw();
+        }
+        let deadline = [self.toast.as_ref().map(|t| t.until), self.play.as_ref().map(|p| p.next), hide_at, loading_at, hold_at, nav_at]
             .into_iter()
             .flatten()
             .min();

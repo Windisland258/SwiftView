@@ -14,6 +14,8 @@ struct VOut {
     @builtin(position) pos: vec4<f32>,
     @location(0) uv: vec2<f32>,
     @location(1) alpha: f32,
+    // 1 = 高质量放大（Catmull-Rom 双三次），用于小图 / 小视频放大到适应窗口
+    @location(2) @interpolate(flat) hq: f32,
 };
 
 @vertex
@@ -24,12 +26,45 @@ fn vs(@builtin(vertex_index) vi: u32, @location(0) dst: vec4<f32>, @location(1) 
     o.pos = vec4<f32>(p.x / g.viewport.x * 2.0 - 1.0, 1.0 - p.y / g.viewport.y * 2.0, 0.0, 1.0);
     o.uv = mix(uvr.xy, uvr.zw, c);
     o.alpha = prm.x;
+    o.hq = prm.y;
     return o;
+}
+
+// 9 次双线性采样合成 16 点 Catmull-Rom：比线性放大锐利得多，又没有最近邻的锯齿
+fn catmull_rom(uv: vec2<f32>) -> vec4<f32> {
+    let size = vec2<f32>(textureDimensions(tex, 0));
+    let sp = uv * size;
+    let t1 = floor(sp - 0.5) + 0.5;
+    let f = sp - t1;
+    let w0 = f * (-0.5 + f * (1.0 - 0.5 * f));
+    let w1 = 1.0 + f * f * (-2.5 + 1.5 * f);
+    let w2 = f * (0.5 + f * (2.0 - 1.5 * f));
+    let w3 = f * f * (-0.5 + 0.5 * f);
+    let w12 = w1 + w2;
+    let p0 = (t1 - 1.0) / size;
+    let p3 = (t1 + 2.0) / size;
+    let p12 = (t1 + w2 / w12) / size;
+    var c = vec4<f32>(0.0);
+    c += textureSampleLevel(tex, samp, vec2<f32>(p0.x, p0.y), 0.0) * w0.x * w0.y;
+    c += textureSampleLevel(tex, samp, vec2<f32>(p12.x, p0.y), 0.0) * w12.x * w0.y;
+    c += textureSampleLevel(tex, samp, vec2<f32>(p3.x, p0.y), 0.0) * w3.x * w0.y;
+    c += textureSampleLevel(tex, samp, vec2<f32>(p0.x, p12.y), 0.0) * w0.x * w12.y;
+    c += textureSampleLevel(tex, samp, vec2<f32>(p12.x, p12.y), 0.0) * w12.x * w12.y;
+    c += textureSampleLevel(tex, samp, vec2<f32>(p3.x, p12.y), 0.0) * w3.x * w12.y;
+    c += textureSampleLevel(tex, samp, vec2<f32>(p0.x, p3.y), 0.0) * w0.x * w3.y;
+    c += textureSampleLevel(tex, samp, vec2<f32>(p12.x, p3.y), 0.0) * w12.x * w3.y;
+    c += textureSampleLevel(tex, samp, vec2<f32>(p3.x, p3.y), 0.0) * w3.x * w3.y;
+    return clamp(c, vec4<f32>(0.0), vec4<f32>(1.0));
 }
 
 @fragment
 fn fs(i: VOut) -> @location(0) vec4<f32> {
-    let c = textureSample(tex, samp, i.uv);
+    // 隐式导数采样必须在统一控制流里，先采样再按开关选择
+    let lin = textureSample(tex, samp, i.uv);
+    var c = lin;
+    if i.hq > 0.5 {
+        c = catmull_rom(i.uv);
+    }
     // 透明区域显示深色棋盘格（屏幕空间 10px），输出不透明像素，分块叠在预览层上也不会透出
     let cell = vec2<i32>(floor(i.pos.xy / 10.0));
     let odd = ((cell.x + cell.y) & 1) == 1;
