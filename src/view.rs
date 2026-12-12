@@ -42,12 +42,24 @@ pub struct ZoomAnim {
     pub target: f32,
 }
 
+/// 适应窗口时小图最多放大几倍（f32 位存储；1.0 = 不放大，0 = 不限）。由设置写入。
+static UPSCALE_MAX: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0x3F80_0000);
+
+pub fn set_upscale_max(v: f32) {
+    UPSCALE_MAX.store(v.to_bits(), std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn upscale_max() -> f32 {
+    let v = f32::from_bits(UPSCALE_MAX.load(std::sync::atomic::Ordering::Relaxed));
+    if v <= 0.0 { MAX_SCALE } else { v.max(1.0) }
+}
+
 pub fn fit_scale(img: V2, win: V2) -> f32 {
     if img.x <= 0.0 || img.y <= 0.0 {
         return 1.0;
     }
-    // 小图不放大，大图缩小到完整可见
-    (win.x / img.x).min(win.y / img.y).min(1.0)
+    // 大图缩小到完整可见；小图按设置放大到适应窗口（有倍数上限，避免放得太糊）
+    (win.x / img.x).min(win.y / img.y).min(upscale_max())
 }
 
 impl View {

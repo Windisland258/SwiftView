@@ -78,6 +78,8 @@ pub struct ViewParams {
     #[allow(dead_code)]
     pub bg: [f32; 3],
     pub checker: [[f32; 3]; 2],
+    /// 放大时用双三次插值（小图 / 小视频放大到适应窗口）
+    pub smooth: bool,
 }
 
 pub struct ImageRenderer {
@@ -442,7 +444,10 @@ impl ImageRenderer {
         // 1:1 及以上对齐到整像素，保证像素级锐利
         let ox = v.origin[0].round();
         let oy = v.origin[1].round();
-        self.use_nearest = s >= 2.0;
+        // 高质量放大需要线性采样器；否则 ≥200% 用最近邻看像素
+        let smooth = v.smooth && s > 1.0 && !img.tiled;
+        let sm = if smooth { 1.0 } else { 0.0 };
+        self.use_nearest = s >= 2.0 && !smooth;
 
         let mut insts: Vec<Inst> = Vec::with_capacity(16);
         let mut pending = false;
@@ -459,14 +464,14 @@ impl ImageRenderer {
             insts.push(Inst {
                 dst: [f.origin[0].round(), f.origin[1].round(), f.img.width as f32 * f.scale, f.img.height as f32 * f.scale],
                 uv: [0.0, 0.0, 1.0, 1.0],
-                p: [1.0 - t, 0.0, 0.0, 0.0],
+                p: [1.0 - t, if v.smooth && f.scale > 1.0 && !f.img.tiled { 1.0 } else { 0.0 }, 0.0, 0.0],
             });
         }
         self.draws.push((img.base.bind.clone(), insts.len() as u32));
         insts.push(Inst {
             dst: [ox, oy, img.width as f32 * s, img.height as f32 * s],
             uv: [0.0, 0.0, 1.0, 1.0],
-            p: [a_new, 0.0, 0.0, 0.0],
+            p: [a_new, sm, 0.0, 0.0],
         });
 
         if img.tiled && s > img.base_scale * 1.001 {
