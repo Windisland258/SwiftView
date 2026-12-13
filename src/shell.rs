@@ -32,17 +32,17 @@ mod imp {
     fn pidl(p: &Path) -> Result<Pidl, String> {
         let w = wide(p);
         let r = unsafe { ILCreateFromPathW(PCWSTR(w.as_ptr())) };
-        if r.is_null() { Err(format!("找不到文件：{}", p.display())) } else { Ok(Pidl(r)) }
+        if r.is_null() { Err(crate::tf!("找不到文件：{0}", p.display())) } else { Ok(Pidl(r)) }
     }
 
     /// 同一文件夹下的一组文件 → 资源管理器数据对象
     pub fn data_object(paths: &[PathBuf]) -> Result<IDataObject, String> {
-        let first = paths.first().ok_or("没有文件")?;
-        let dir = first.parent().ok_or("无效路径")?;
+        let first = paths.first().ok_or(crate::i18n::tr("没有文件"))?;
+        let dir = first.parent().ok_or(crate::i18n::tr("无效路径"))?;
         let folder = pidl(dir)?;
         let items: Vec<Pidl> = paths.iter().filter(|p| p.parent() == Some(dir)).map(|p| pidl(p)).collect::<Result<_, _>>()?;
         let children: Vec<*const ITEMIDLIST> = items.iter().map(|i| unsafe { ILFindLastID(i.0) } as *const ITEMIDLIST).collect();
-        unsafe { SHCreateDataObject::<_, IDataObject>(Some(folder.0), Some(&children), None::<&IDataObject>) }.map_err(|e| format!("无法创建拖放数据：{e}"))
+        unsafe { SHCreateDataObject::<_, IDataObject>(Some(folder.0), Some(&children), None::<&IDataObject>) }.map_err(|e| crate::tf!("无法创建拖放数据：{0}", e))
     }
 
     pub fn init() {
@@ -58,16 +58,16 @@ mod imp {
         match unsafe { SHDoDragDrop(hwnd, &obj, None::<&IDropSource>, DROPEFFECT_COPY | DROPEFFECT_LINK) } {
             Ok(e) => Ok(e.0 != 0),
             Err(e) if e.code().0 == 0x0004_0101 => Ok(false), // DRAGDROP_S_CANCEL
-            Err(e) => Err(format!("拖放失败：{e}")),
+            Err(e) => Err(crate::tf!("拖放失败：{0}", e)),
         }
     }
 
     pub fn copy_files(paths: &[PathBuf]) -> Result<(), String> {
         let obj = data_object(paths)?;
         unsafe {
-            OleSetClipboard(&obj).map_err(|e| format!("复制失败：{e}"))?;
+            OleSetClipboard(&obj).map_err(|e| crate::tf!("复制失败：{0}", e))?;
             // 立刻把数据写进剪贴板，程序关掉后也能粘贴
-            OleFlushClipboard().map_err(|e| format!("复制失败：{e}"))?;
+            OleFlushClipboard().map_err(|e| crate::tf!("复制失败：{0}", e))?;
         }
         Ok(())
     }
@@ -89,7 +89,7 @@ pub fn drag_out(hwnd: Option<isize>, paths: &[PathBuf]) -> Result<bool, String> 
     {
         let _ = (hwnd, paths);
         log::info!("拖出 {} 个文件（仅 Windows 支持）", paths.len());
-        Err("拖出到其他软件仅在 Windows 上可用".into())
+        Err(crate::i18n::tr("拖出到其他软件仅在 Windows 上可用").into())
     }
 }
 
@@ -102,6 +102,6 @@ pub fn copy_files(paths: &[PathBuf]) -> Result<(), String> {
     #[cfg(not(windows))]
     {
         let _ = paths;
-        Err("复制文件仅在 Windows 上可用".into())
+        Err(crate::i18n::tr("复制文件仅在 Windows 上可用").into())
     }
 }

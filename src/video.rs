@@ -209,7 +209,7 @@ fn run(_path: PathBuf, shared: Arc<Shared>, rx: crossbeam_channel::Receiver<Cmd>
         return fake(shared, rx);
     }
     let _ = (Cmd::Toggle, Cmd::Rate(1.0), Cmd::Step, Cmd::Pause(true), Cmd::Loop(false), Cmd::Seek(0.0, false), Cmd::Volume(0.0), Cmd::Mute(false), Cmd::Stop, Cmd::Capture(crossbeam_channel::bounded(1).0));
-    shared.status.lock().error = Some("视频播放仅支持 Windows".into());
+    shared.status.lock().error = Some(crate::i18n::tr("视频播放仅支持 Windows").into());
     shared.waker.wake();
 }
 
@@ -220,7 +220,7 @@ fn run(path: PathBuf, shared: Arc<Shared>, rx: crossbeam_channel::Receiver<Cmd>,
     unsafe {
         let com = CoInitializeEx(None, COINIT_MULTITHREADED).is_ok();
         if let Err(e) = MFStartup(MF_VERSION, MFSTARTUP_FULL) {
-            shared.status.lock().error = Some(format!("Media Foundation 不可用（{e}）"));
+            shared.status.lock().error = Some(crate::tf!("Media Foundation 不可用（{0}）", e));
             shared.waker.wake();
             return;
         }
@@ -231,7 +231,7 @@ fn run(path: PathBuf, shared: Arc<Shared>, rx: crossbeam_channel::Receiver<Cmd>,
             Ok(mut eng) => eng.run(&shared, &rx),
             Err(e) => {
                 log::warn!("视频初始化失败 {}: {e}", path.display());
-                shared.status.lock().error = Some(format!("无法播放视频（{e}）"));
+                shared.status.lock().error = Some(crate::tf!("无法播放视频（{0}）", e));
                 shared.waker.wake();
             }
         }
@@ -410,7 +410,7 @@ mod win {
                                 let _ = self.engine.SetLoop(l);
                             }
                             Cmd::Capture(tx) => {
-                                let r = self.capture().map_err(|e| format!("截图失败：{e}"));
+                                let r = self.capture().map_err(|e| crate::tf!("截图失败：{0}", e));
                                 if let Err(e) = &r {
                                     log::warn!("{e}");
                                 }
@@ -678,12 +678,12 @@ mod win {
         log::warn!("视频错误 code={code} hr=0x{:08X}", hr as u32);
         match (code, hr) {
             (_, MF_E_TOPO_CODEC_NOT_FOUND) => {
-                "系统缺少这个视频的解码器。H.265/HEVC 需在微软商店安装“HEVC 视频扩展”，AV1 需安装“AV1 视频扩展”".into()
+                crate::i18n::tr("系统缺少这个视频的解码器。H.265/HEVC 需在微软商店安装“HEVC 视频扩展”，AV1 需安装“AV1 视频扩展”").into()
             }
-            (_, MF_E_UNSUPPORTED_BYTESTREAM_TYPE) | (4, _) => "Windows 不支持这种视频格式或编码".into(),
-            (3, _) => "视频解码出错，文件可能已损坏".into(),
-            (5, _) => "视频已加密，无法播放".into(),
-            _ => format!("无法播放（错误 0x{:08X}）", hr as u32),
+            (_, MF_E_UNSUPPORTED_BYTESTREAM_TYPE) | (4, _) => crate::i18n::tr("Windows 不支持这种视频格式或编码").into(),
+            (3, _) => crate::i18n::tr("视频解码出错，文件可能已损坏").into(),
+            (5, _) => crate::i18n::tr("视频已加密，无法播放").into(),
+            _ => crate::tf!("无法播放（错误 0x{0}）", format!("{:08X}", hr as u32)),
         }
     }
 }

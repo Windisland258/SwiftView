@@ -1,1 +1,543 @@
 # 中文	日本語	English（每行一条，文字里的换行写 \n；占位符 {0} {1:.1} 可调整顺序）
+从 {0} 继续播放	{0} から再生	Resume from {0}
+视频	動画	Video
+视频首帧 {0:.0} ms	動画の最初のフレーム {0:.0} ms	First video frame {0:.0} ms
+已经是最后一个视频	最後の動画です	This is the last video
+已打点 {0} · 共 {1} 个	マーカー追加 {0} · 計 {1} 個	Marker added at {0} · {1} total
+这里已经有标记了	ここには既にマーカーがあります	There is already a marker here
+已删除标记 {0}	マーカーを削除 {0}	Marker removed at {0}
+附近 2 秒内没有标记	前後 2 秒以内にマーカーがありません	No marker within 2 seconds
+标记 {0}/{1} · {2}	マーカー {0}/{1} · {2}	Marker {0}/{1} · {2}
+还没有标记（按 B 打点）	マーカーはまだありません（B で追加）	No markers yet (press B to add)
+已是最后一个标记	最後のマーカーです	This is the last marker
+已是第一个标记	最初のマーカーです	This is the first marker
+这个视频还没有标记	この動画にはまだマーカーがありません	This video has no markers yet
+_screenshots 文件夹	_screenshots フォルダー	_screenshots folder
+截图文件夹	スクリーンショットフォルダー	Screenshot folder
+已截图并打点 · {0}（{1}）	スクリーンショット保存とマーカー追加 · {0}（{1}）	Screenshot saved and marked · {0} ({1})
+已导出片段 {0}（_clips 文件夹）	クリップを書き出しました {0}（_clips フォルダー）	Clip exported: {0} (_clips folder)
+已导出 {0}（在视频旁边）	{0} を書き出しました（動画と同じ場所）	Exported {0} (next to the video)
+{0} {1:.0} 秒{2}	{0} {1:.0} 秒{2}	{0} {1:.0} s{2}
+播放	再生	Play
+暂停	一時停止	Pause
+静音	ミュート	Mute
+取消静音	ミュート解除	Unmute
+速度 {0:.1}×	速度 {0:.1}×	Speed {0:.1}×
+下一帧	次のフレーム	Next frame
+上一帧	前のフレーム	Previous frame
+速度 {0}×	速度 {0}×	Speed {0}×
+入点 {0}	イン点 {0}	In point {0}
+出点 {0}	アウト点 {0}	Out point {0}
+已清除入出点	イン点・アウト点をクリアしました	In/out points cleared
+循环播放：开	ループ再生：オン	Loop: on
+循环播放：关	ループ再生：オフ	Loop: off
+恢复 {0}×	{0}× に戻す	Back to {0}×
+5 秒 ▶	5 秒 ▶	5 s ▶
+上一个片段还在导出	前のクリップをまだ書き出し中です	The previous clip is still exporting
+先用 {0} / {1} 设入点和出点	先に {0} / {1} でイン点とアウト点を設定してください	Set in and out points first with {0} / {1}
+片段太短	クリップが短すぎます	Clip is too short
+没找到 ffmpeg.exe：在 设置 → 视频 里指定它的位置	ffmpeg.exe が見つかりません：設定 → 動画 で場所を指定してください	ffmpeg.exe not found: set its location in Settings → Video
+正在导出片段 {0} – {1}…	クリップを書き出し中 {0} – {1}…	Exporting clip {0} – {1}…
+背景图片打不开，换一张试试	背景画像を開けません。別の画像を試してください	Can't open the background image. Try another one
+音量 {0:.0}%	音量 {0:.0}%	Volume {0:.0}%
+已移入回收站 · Ctrl+Z 撤销	ごみ箱に移動しました · Ctrl+Z で元に戻す	Moved to Recycle Bin · Ctrl+Z to undo
+归类目录 {0} 未设置（Ctrl+{0} 设置）	仕分け先 {0} が未設定です（Ctrl+{0} で設定）	Sort folder {0} is not set (Ctrl+{0} to set)
+目录不存在：{0}	フォルダーが存在しません：{0}	Folder does not exist: {0}
+已经在该目录中	既にこのフォルダーにあります	Already in this folder
+已复制到 {0}	{0} にコピーしました	Copied to {0}
+已移至 {0}	{0} に移動しました	Moved to {0}
+已将 {0} 项移入回收站 · Ctrl+Z 撤销	{0} 件をごみ箱に移動しました · Ctrl+Z で元に戻す	Moved {0} items to Recycle Bin · Ctrl+Z to undo
+已复制 {0} 项到 {1} · Ctrl+Z 撤销	{0} 件を {1} にコピーしました · Ctrl+Z で元に戻す	Copied {0} items to {1} · Ctrl+Z to undo
+已移动 {0} 项到 {1} · Ctrl+Z 撤销	{0} 件を {1} に移動しました · Ctrl+Z で元に戻す	Moved {0} items to {1} · Ctrl+Z to undo
+已精选	ピックしました	Picked
+已取消精选	ピックを解除しました	Unpicked
+已精选 {0} 项	{0} 件をピックしました	Picked {0} items
+已取消 {0} 项精选	{0} 件のピックを解除しました	Unpicked {0} items
+已复制文件，可在资源管理器或聊天软件里粘贴	ファイルをコピーしました。エクスプローラーやチャットに貼り付けできます	File copied. Paste it in Explorer or a chat app
+已复制 {0} 个文件	{0} 個のファイルをコピーしました	Copied {0} files
+已拖出	ドラッグで渡しました	Dragged out
+已拖出 {0} 个文件	{0} 個のファイルをドラッグで渡しました	Dragged out {0} files
+先选 2~4 张图片（Ctrl+单击多选），再按 C 对比	2~4 枚を選んで（Ctrl+クリックで複数選択）C で比較	Select 2–4 images (Ctrl+click), then press C to compare
+一次最多对比 4 张（已选 {0} 张）	一度に比較できるのは 4 枚までです（{0} 枚選択中）	You can compare up to 4 at once ({0} selected)
+选择归类目录 {0}	仕分け先 {0} を選択	Choose sort folder {0}
+没有可撤销的操作	元に戻せる操作はありません	Nothing to undo
+已从回收站恢复	ごみ箱から復元しました	Restored from Recycle Bin
+已撤销移动	移動を元に戻しました	Move undone
+已撤销复制	コピーを元に戻しました	Copy undone
+已撤销 {0} 项	{0} 件を元に戻しました	Undid {0} items
+已撤销重命名	名前の変更を元に戻しました	Rename undone
+文件名不能为空，也不能包含 \ / : * ? " < > |	ファイル名は空にできず、\ / : * ? " < > | を含められません	File name can't be empty or contain \ / : * ? " < > |
+已存在同名文件	同じ名前のファイルが既にあります	A file with that name already exists
+重命名失败：{0}	名前を変更できませんでした：{0}	Rename failed: {0}
+已重命名 · Ctrl+Z 撤销	名前を変更しました · Ctrl+Z で元に戻す	Renamed · Ctrl+Z to undo
+先打开视频，再复制当前画面	先に動画を開いてから現在の画面をコピーしてください	Open a video first, then copy the current frame
+剪贴板不可用：{0}	クリップボードを使えません：{0}	Clipboard unavailable: {0}
+复制失败：{0}	コピーに失敗しました：{0}	Copy failed: {0}
+已复制当前画面	現在の画面をコピーしました	Current frame copied
+正在复制…	コピー中…	Copying…
+（已缩小到 4096）	（4096 に縮小）	(scaled down to 4096)
+已复制图片{0}	画像をコピーしました{0}	Image copied{0}
+已复制路径	パスをコピーしました	Path copied
+已在收藏中	既にお気に入りにあります	Already in favorites
+已收藏 {0}	お気に入りに追加：{0}	Added to favorites: {0}
+归类目录 {0} → {1}	仕分け先 {0} → {1}	Sort folder {0} → {1}
+找不到了，可能已被移动或删除	見つかりません。移動または削除された可能性があります	Not found. It may have been moved or deleted
+已清空历史记录	履歴を消去しました	History cleared
+打开文件夹	フォルダーを開く	Open folder
+打开图片	画像を開く	Open image
+图片	画像	Images
+缩略图缓存已移到 {0}	サムネイルキャッシュを {0} に移動しました	Thumbnail cache moved to {0}
+正在移动缩略图缓存…	サムネイルキャッシュを移動中…	Moving thumbnail cache…
+已清空缩略图缓存	サムネイルキャッシュを消去しました	Thumbnail cache cleared
+选择缩略图缓存位置	サムネイルキャッシュの場所を選択	Choose thumbnail cache location
+选择背景图片	背景画像を選択	Choose background image
+已登记，在系统设置里把 SwiftView 设为默认即可	登録しました。Windows の設定で SwiftView を既定にしてください	Registered. Set SwiftView as default in Windows Settings
+已取消登记	登録を解除しました	Unregistered
+已开启历史记录	履歴をオンにしました	History turned on
+已关闭历史记录，并清空了已有记录	履歴をオフにし、既存の記録を消去しました	History turned off and cleared
+已清空精选	ピックを消去しました	Picks cleared
+已清空视频标记记录	動画マーカーの記録を消去しました	Video markers cleared
+选择截图保存位置	スクリーンショットの保存先を選択	Choose screenshot folder
+选择 ffmpeg.exe	ffmpeg.exe を選択	Choose ffmpeg.exe
+已清空文件夹排序记忆	フォルダーごとの並べ替え記憶を消去しました	Per-folder sort memory cleared
+显示器色彩配置：{0}	ディスプレイのカラープロファイル：{0}	Display color profile: {0}
+色彩管理：开	カラーマネジメント：オン	Color management: on
+色彩管理：关	カラーマネジメント：オフ	Color management: off
+已经是第一张	最初の画像です	This is the first image
+已经是最后一张	最後の画像です	This is the last image
+无法读取文件夹：{0}	フォルダーを読み込めません：{0}	Can't read folder: {0}
+{0} 张 · 枚举 {1:.1} ms · 排序 {2:.1} ms	{0} 枚 · 列挙 {1:.1} ms · 並べ替え {2:.1} ms	{0} files · scan {1:.1} ms · sort {2:.1} ms
+首帧 {0:.0} ms（解码 {1:.0} ms · 上传 {2:.0} ms）	最初のフレーム {0:.0} ms（デコード {1:.0} ms · 転送 {2:.0} ms）	First frame {0:.0} ms (decode {1:.0} ms · upload {2:.0} ms)
+已转回原方向	元の向きに戻しました	Back to original orientation
+已旋转 {0}°（仅查看，不改文件）	{0}° 回転しました（表示のみ、ファイルは変更しません）	Rotated {0}° (view only, file unchanged)
+GPU 初始化失败：{0}	GPU の初期化に失敗しました：{0}	GPU initialization failed: {0}
+扫描中…	スキャン中…	Scanning…
+{0} · 解码 {1:.0} ms · 内存缓存 {2} · 显存分块 {3}	{0} · デコード {1:.0} ms · メモリキャッシュ {2} · VRAM タイル {3}	{0} · decode {1:.0} ms · memory cache {2} · VRAM tiles {3}
+再按一次 Esc 退出	もう一度 Esc で終了	Press Esc again to quit
+写注册表失败（{0}）：{1}	レジストリへの書き込みに失敗しました（{0}）：{1}	Failed to write registry ({0}): {1}
+写注册表失败：{0}	レジストリへの書き込みに失敗しました：{0}	Failed to write registry: {0}
+SwiftView 图片	SwiftView 画像	SwiftView Image
+SwiftView 视频	SwiftView 動画	SwiftView Video
+极速看图与视频浏览	高速な画像・動画ビューアー	Fast image and video viewer
+仅 Windows 可用	Windows のみ	Windows only
+全部	すべて	All
+精选	ピック	Picks
+后退  Alt+←	戻る  Alt+←	Back  Alt+←
+上一级  Backspace	上へ  Backspace	Up  Backspace
+设置  Ctrl+,	設定  Ctrl+,	Settings  Ctrl+,
+主页	ホーム	Home
+缩略图大小  Ctrl+滚轮	サムネイルサイズ  Ctrl+ホイール	Thumbnail size  Ctrl+wheel
+升序	昇順	Ascending
+降序	降順	Descending
+名称	名前	Name
+修改时间	更新日時	Date modified
+创建时间	作成日時	Date created
+文件大小	サイズ	Size
+搜索文件名  Ctrl+F	検索  Ctrl+F	Search  Ctrl+F
+快速访问	クイックアクセス	Quick access
+收藏	お気に入り	Favorites
+收藏当前文件夹	現在のフォルダーをお気に入りに追加	Add this folder to favorites
+右键文件夹 → 加入收藏	フォルダーを右クリック → お気に入りに追加	Right-click a folder → Add to favorites
+移除收藏	お気に入りから削除	Remove from favorites
+此电脑	PC	This PC
+加入收藏	お気に入りに追加	Add to favorites
+在资源管理器中显示	エクスプローラーで表示	Show in Explorer
+读取中…	読み込み中…	Loading…
+Ctrl / Shift 单击多选  ·  拖到其他软件即可导入	Ctrl / Shift クリックで複数選択  ·  他のソフトへドラッグで取り込み	Ctrl / Shift click to multi-select  ·  Drag into other apps to import
+取消选择	選択解除	Clear selection
+取消精选	ピック解除	Unpick
+精选§动作	ピック	Pick
+对比	比較	Compare
+并排对比  {0}	並べて比較  {0}	Compare side by side  {0}
+选 2~4 张图片才能对比	比較するには 2~4 枚を選んでください	Select 2–4 images to compare
+已选 {0} 项	{0} 件選択	{0} selected
+正在读取…	読み込み中…	Reading…
+没有匹配的文件	一致するファイルはありません	No matching files
+这里还没有精选的文件 · 选中后按 P 精选	ピックしたファイルはまだありません · 選択して P でピック	No picked files yet · Select and press P to pick
+没有这类文件	この種類のファイルはありません	No files of this type
+这个文件夹里没有图片	このフォルダーには画像がありません	No images in this folder
+{0} 个文件夹  ·  	{0} 個のフォルダー  ·  	{0} folders  ·  
+{0} 张图片  ·  	{0} 枚の画像  ·  	{0} images  ·  
+{0} 个视频  ·  	{0} 本の動画  ·  	{0} videos  ·  
+  ·  筛选出 {0} 项	  ·  {0} 件を表示	  ·  {0} shown
+已选 {0} 项  ·  {1}	{0} 件選択  ·  {1}	{0} selected  ·  {1}
+拖入图片或文件夹，或从下面选一个位置开始	画像やフォルダーをドロップするか、下から場所を選んでください	Drop images or folders here, or pick a place below
+打开文件夹…	フォルダーを開く…	Open folder…
+打开图片…	画像を開く…	Open image…
+最近	最近	Recent
+清空	消去	Clear
+清空最近记录和视频播放位置	最近の記録と動画の再生位置を消去	Clear recent items and video positions
+打开过的文件夹和文件会显示在这里 · 历史记录可在 设置 → 常规 关闭	開いたフォルダーとファイルがここに表示されます · 履歴は 設定 → 一般 でオフにできます	Folders and files you open appear here · Turn off history in Settings → General
+历史记录已开启 · 可在 设置 → 常规 关闭	履歴はオンです · 設定 → 一般 でオフにできます	History is on · Turn it off in Settings → General
+位置	場所	Places
+打开	開く	Open
+上一级	上へ	Up
+看图时返回浏览	ビューアーからブラウザーへ	Viewer → browser
+归类	仕分け	Sort to
+回收站	ごみ箱	Recycle Bin
+图片信息	画像情報	Image info
+本地磁盘 ({0})	ローカルディスク ({0})	Local Disk ({0})
+桌面	デスクトップ	Desktop
+下载	ダウンロード	Downloads
+无法启动 ffmpeg：{0}	ffmpeg を起動できません：{0}	Can't start ffmpeg: {0}
+无法创建 _clips 文件夹：{0}	_clips フォルダーを作成できません：{0}	Can't create _clips folder: {0}
+导出失败：{0}	書き出しに失敗しました：{0}	Export failed: {0}
+返回浏览  Esc	ブラウザーに戻る  Esc	Back to browser  Esc
+{0} 张  ·  缩放与位置同步	{0} 枚  ·  ズームと位置を同期	{0} images  ·  Zoom and position synced
+滚轮	ホイール	Wheel
+缩放	ズーム	Zoom
+按住	押し続ける	Hold
+看 1:1	1:1 で見る	View 1:1
+选择	選択	Select
+删除	削除	Delete
+单独看	単独表示	View alone
+无法显示：{0}	表示できません：{0}	Can't display: {0}
+正在加载…	読み込み中…	Loading…
+# SwiftView 配置（可直接编辑）\n# slots: 主键盘 1~9 对应的归类目录\n\n{0}	# SwiftView 設定（直接編集できます）\n# slots: メインキーボードの 1~9 に対応する仕分け先\n\n{0}	# SwiftView settings (you can edit this file)\n# slots: sort folders for keys 1–9 on the main keyboard\n\n{0}
+SwiftView 崩溃：{0}\n\n{1}	SwiftView がクラッシュしました：{0}\n\n{1}	SwiftView crashed: {0}\n\n{1}
+{0}\n\n详细日志：{1}	{0}\n\n詳細ログ：{1}	{0}\n\nDetailed log: {1}
+没有帧	フレームがありません	No frames
+JPEG 头解析失败: {0}	JPEG ヘッダーの解析に失敗しました: {0}	Failed to parse JPEG header: {0}
+JPEG 尺寸未知	JPEG のサイズが不明です	Unknown JPEG size
+JPEG 解码失败: {0}	JPEG のデコードに失敗しました: {0}	JPEG decode failed: {0}
+文件不存在或已被移走	ファイルが存在しないか、移動されました	File doesn't exist or was moved
+没有读取权限	読み取り権限がありません	No permission to read
+读取失败：{0}	読み込みに失敗しました：{0}	Read failed: {0}
+文件是空的（0 字节）	ファイルが空です（0 バイト）	File is empty (0 bytes)
+文件不完整或已损坏（可能下载 / 复制没有完成）	ファイルが不完全か壊れています（ダウンロードやコピーが完了していない可能性）	File is incomplete or damaged (download or copy may not have finished)
+暂不支持这种格式。{0}	この形式にはまだ未対応です。{0}	This format isn't supported yet. {0}
+文件已损坏或格式异常。{0}	ファイルが壊れているか形式が異常です。{0}	File is damaged or malformed. {0}
+{0}；WIC：{1}	{0}；WIC：{1}	{0}; WIC: {1}
+不支持的图片格式	未対応の画像形式です	Unsupported image format
+{0} 解码失败: {1}	{0} のデコードに失敗しました: {1}	{0} decode failed: {1}
+PNG 头解析失败: {0}	PNG ヘッダーの解析に失敗しました: {0}	Failed to parse PNG header: {0}
+PNG 尺寸溢出	PNG のサイズがオーバーフローしました	PNG size overflow
+PNG 解码失败: {0}	PNG のデコードに失敗しました: {0}	PNG decode failed: {0}
+PNG 调色板未展开	PNG のパレットが展開されていません	PNG palette not expanded
+WIC 不可用：{0}	WIC を使えません：{0}	WIC unavailable: {0}
+系统没有可用的解码器（HEIC 需在 Microsoft Store 安装“HEIF 图像扩展”）	使えるデコーダーがありません（HEIC は Microsoft Store で「HEIF 画像拡張機能」をインストール）	No decoder available (for HEIC, install "HEIF Image Extensions" from the Microsoft Store)
+没有可显示的信息	表示できる情報はありません	No information to show
+关闭 (I)	閉じる (I)	Close (I)
+AI 生成参数	AI 生成パラメーター	AI generation parameters
+正向提示词	プロンプト	Prompt
+反向提示词	ネガティブプロンプト	Negative prompt
+复制全部参数	すべてのパラメーターをコピー	Copy all parameters
+已复制全部参数	すべてのパラメーターをコピーしました	All parameters copied
+复制种子	シードをコピー	Copy seed
+已复制种子	シードをコピーしました	Seed copied
+基础信息	基本情報	Basic info
+文件名	ファイル名	File name
+复制文件路径	ファイルパスをコピー	Copy file path
+已复制文件路径	ファイルパスをコピーしました	File path copied
+视频流	映像ストリーム	Video stream
+音频流	音声ストリーム	Audio stream
+拍摄参数	撮影情報	Shooting info
+其他文本	その他のテキスト	Other text
+{0}…\n（共 {1} 字符，复制可得完整内容）	{0}…\n（全 {1} 文字、コピーすると全文を取得できます）	{0}…\n({1} characters in total; copy to get all of it)
+复制	コピー	Copy
+已复制{0}	{0} をコピーしました	Copied {0}
+surface 不被该 GPU 支持	この GPU ではサーフェスを使えません	Surface not supported by this GPU
+无法初始化 GPU: {0}	GPU を初期化できません: {0}	Can't initialize GPU: {0}
+快捷键 · 浏览	ショートカット · ブラウザー	Shortcuts · Browser
+快捷键 · 视频	ショートカット · 動画	Shortcuts · Video
+快捷键 · 看图	ショートカット · ビューアー	Shortcuts · Viewer
+所有快捷键都可以在 设置 → 快捷键 里修改	すべてのショートカットは 設定 → ショートカット で変更できます	All shortcuts can be changed in Settings → Shortcuts
+去修改	変更する	Customize
+浏览	ブラウザー	Browser
+视频播放	動画再生	Video playback
+截图与标记	スクリーンショットとマーカー	Screenshots & markers
+快剪	クイックカット	Quick cut
+看图	ビューアー	Viewer
+双击	ダブルクリック	Double-click
+多选	複数選択	Multi-select
+Ctrl / Shift + 单击	Ctrl / Shift + クリック	Ctrl / Shift + click
+缩略图大小	サムネイルサイズ	Thumbnail size
+Ctrl + 滚轮	Ctrl + ホイール	Ctrl + wheel
+拖出到其他软件	他のソフトへドラッグ	Drag into other apps
+拖动缩略图	サムネイルをドラッグ	Drag a thumbnail
+播放 / 暂停	再生 / 一時停止	Play / Pause
+单击画面	画面をクリック	Click the video
+全屏	全画面	Full screen
+双击画面	画面をダブルクリック	Double-click the video
+音量	音量	Volume
+预览某一刻	任意の位置をプレビュー	Preview a moment
+悬停进度条	シークバーにホバー	Hover the progress bar
+按住看 1:1	押し続けて 1:1	Hold for 1:1
+按住左键拖动	左ボタンを押したままドラッグ	Hold left button and drag
+平移	パン	Pan
+放大后拖动	拡大後にドラッグ	Drag when zoomed in
+适应窗口 / 回浏览	ウィンドウに合わせる / ブラウザーへ	Fit to window / Back to browser
+更多操作	その他の操作	More actions
+右键	右クリック	Right-click
+鼠标	マウス	Mouse
+极速看图	高速ビューアー	Fast viewer
+拖入	ドロップ	Drop
+把图片或文件夹拖进窗口	画像やフォルダーをウィンドウにドロップ	Drag images or folders into the window
+在资源管理器里用 SwiftView 打开图片	エクスプローラーで画像を SwiftView で開く	Open images with SwiftView from Explorer
+退出	終了	Quit
+无法显示 {0}	{0} を表示できません	Can't display {0}
+删除到回收站	ごみ箱へ削除	Delete to Recycle Bin
+通用	共通	General
+删除（左手键，可在常规里关闭）	削除（左手用キー、一般 でオフにできます）	Delete (left-hand key, can be turned off in General)
+重命名	名前の変更	Rename
+复制图片 / 当前画面	画像 / 現在の画面をコピー	Copy image / current frame
+撤销	元に戻す	Undo
+设置	設定	Settings
+精选 / 取消精选	ピック / ピック解除	Pick / Unpick
+快捷键一览	ショートカット一覧	Shortcut list
+搜索文件名	ファイル名を検索	Search file names
+全选	すべて選択	Select all
+对比所选图片（2~4 张）	選択した画像を比較（2~4 枚）	Compare selected images (2–4)
+上一级文件夹	上のフォルダー	Parent folder
+后退	戻る	Back
+上一个文件	前のファイル	Previous file
+下一个文件	次のファイル	Next file
+第一个	最初	First
+最后一个	最後	Last
+返回浏览	ブラウザーに戻る	Back to browser
+放大	拡大	Zoom in
+缩小	縮小	Zoom out
+适应窗口	ウィンドウに合わせる	Fit to window
+1:1 原始大小	1:1 原寸	1:1 actual size
+Metadata 抽屉	メタデータパネル	Metadata panel
+显示 / 隐藏 HUD	HUD の表示 / 非表示	Show / hide HUD
+调试信息	デバッグ情報	Debug info
+上一张	前の画像	Previous image
+下一张	次の画像	Next image
+色彩管理开关	カラーマネジメントの切り替え	Toggle color management
+顺时针旋转 90°（仅查看）	時計回りに 90° 回転（表示のみ）	Rotate 90° clockwise (view only)
+逆时针旋转 90°（仅查看）	反時計回りに 90° 回転（表示のみ）	Rotate 90° counterclockwise (view only)
+后退 5 秒	5 秒戻る	Back 5 s
+前进 5 秒（长按 = 临时 3 倍速）	5 秒進む（長押し = 一時的に 3 倍速）	Forward 5 s (hold = 3× speed)
+后退 1 秒	1 秒戻る	Back 1 s
+前进 1 秒	1 秒進む	Forward 1 s
+后退 30 秒	30 秒戻る	Back 30 s
+前进 30 秒	30 秒進む	Forward 30 s
+音量 +5%	音量 +5%	Volume +5%
+音量 -5%	音量 -5%	Volume -5%
+前进一帧	1 フレーム進む	Next frame
+后退一帧	1 フレーム戻る	Previous frame
+加速 0.1×	0.1× 速く	Speed up 0.1×
+减速 0.1×	0.1× 遅く	Slow down 0.1×
+恢复原速	通常速度に戻す	Normal speed
+倍速档位 +（0.5 / 1 / 1.5 / 2 / 3×）	速度段階 +（0.5 / 1 / 1.5 / 2 / 3×）	Speed step + (0.5 / 1 / 1.5 / 2 / 3×)
+倍速档位 -	速度段階 -	Speed step -
+循环播放	ループ再生	Loop
+带时间轴截图	タイムライン付きスクリーンショット	Screenshot with timeline
+纯净截图	クリーンなスクリーンショット	Clean screenshot
+打点（不截图）	マーカー追加（撮影なし）	Add marker (no screenshot)
+删除附近的标记	近くのマーカーを削除	Delete nearby marker
+上一个标记	前のマーカー	Previous marker
+下一个标记	次のマーカー	Next marker
+导出标记 CSV	マーカーを CSV で書き出し	Export markers as CSV
+设入点	イン点を設定	Set in point
+设出点	アウト点を設定	Set out point
+清除入出点	イン点・アウト点をクリア	Clear in/out points
+导出片段（ffmpeg 无损）	クリップを書き出し（ffmpeg 無劣化）	Export clip (ffmpeg, lossless)
+复制路径	パスをコピー	Copy path
+截图（带时间轴）	スクリーンショット（タイムライン付き）	Screenshot (with timeline)
+复制当前画面	現在の画面をコピー	Copy current frame
+复制图片	画像をコピー	Copy image
+复制文件	ファイルをコピー	Copy file
+移动到	移動先	Move to
+复制到	コピー先	Copy to
+浏览文件夹	フォルダーを参照	Browse folder
+设置…§菜单	設定…	Settings…
+对比这 {0} 张	この {0} 枚を比較	Compare these {0}
+全部精选	すべてピック	Pick all
+删除 {0} 项到回收站	{0} 件をごみ箱へ削除	Delete {0} items to Recycle Bin
+设置归类目录 {0}…	仕分け先 {0} を設定…	Set sort folder {0}…
+确定	OK	OK
+取消	キャンセル	Cancel
+编码	コーデック	Codec
+帧率	フレームレート	Frame rate
+码率	ビットレート	Bit rate
+位深	ビット深度	Bit depth
+声道	チャンネル	Channels
+2（立体声）	2（ステレオ）	2 (stereo)
+采样率	サンプルレート	Sample rate
+{0}（隔行）	{0}（インターレース）	{0} (interlaced)
+动态范围	ダイナミックレンジ	Dynamic range
+旋转	回転	Rotation
+（单声道）	（モノラル）	 (mono)
+（立体声）	（ステレオ）	 (stereo)
+（5.1）	（5.1）	 (5.1)
+（7.1）	（7.1）	 (7.1)
+PCM（浮点）	PCM（浮動小数点）	PCM (float)
+位置§文件	場所	Location
+分辨率	解像度	Resolution
+格式	形式	Format
+时长	長さ	Duration
+总码率	総ビットレート	Overall bit rate
+像素总量	総画素数	Total pixels
+内嵌 ICC（未命名）	埋め込み ICC（名前なし）	Embedded ICC (unnamed)
+sRGB（无内嵌 ICC）	sRGB（埋め込み ICC なし）	sRGB (no embedded ICC)
+色彩配置	カラープロファイル	Color profile
+色彩管理	カラーマネジメント	Color management
+已转换到显示器	ディスプレイ用に変換済み	Converted to display
+未转换	変換なし	Not converted
+{0}（{1} 字节）	{0}（{1} バイト）	{0} ({1} bytes)
+相机品牌	カメラメーカー	Camera make
+相机型号	カメラモデル	Camera model
+镜头	レンズ	Lens
+焦距	焦点距離	Focal length
+等效焦距	35mm 換算焦点距離	35mm equivalent
+光圈	絞り	Aperture
+快门	シャッター速度	Shutter speed
+曝光补偿	露出補正	Exposure compensation
+拍摄时间	撮影日時	Date taken
+闪光灯	フラッシュ	Flash
+白平衡	ホワイトバランス	White balance
+测光模式	測光モード	Metering mode
+方向	向き	Orientation
+软件	ソフトウェア	Software
+作者	作成者	Author
+移入回收站失败：{0}	ごみ箱への移動に失敗しました：{0}	Failed to move to Recycle Bin: {0}
+删除副本失败：{0}	コピーの削除に失敗しました：{0}	Failed to delete the copy: {0}
+无法撤销重命名：{0} 已存在	名前の変更を元に戻せません：{0} が既にあります	Can't undo rename: {0} already exists
+撤销重命名失败：{0}	名前の変更を元に戻せませんでした：{0}	Failed to undo rename: {0}
+目标已存在：{0}	移動先に既にあります：{0}	Target already exists: {0}
+移动失败：{0}	移動に失敗しました：{0}	Move failed: {0}
+读取回收站失败：{0}	ごみ箱を読み込めませんでした：{0}	Failed to read Recycle Bin: {0}
+回收站里找不到这个文件	ごみ箱にこのファイルが見つかりません	This file isn't in the Recycle Bin
+从回收站恢复失败：{0}	ごみ箱からの復元に失敗しました：{0}	Failed to restore from Recycle Bin: {0}
+回收站里找不到 {0} 个文件	ごみ箱に {0} 個のファイルが見つかりません	{0} files not found in the Recycle Bin
+当前平台不支持从回收站恢复	このプラットフォームではごみ箱から復元できません	Restoring from the Recycle Bin isn't supported on this platform
+完成	完了	Done
+常规	一般	General
+外观	外観	Appearance
+快捷键	ショートカット	Shortcuts
+缓存	キャッシュ	Cache
+关于	情報	About
+界面语言	表示言語	Language
+操作	操作	Controls
+切换图片	画像を切り替え	Switch images
+看图时按 Esc	ビューアーで Esc	Esc in viewer
+退出程序	アプリを終了	Quit the app
+长按放大倍率	長押し拡大の倍率	Hold-to-zoom level
+X 键也可删除到回收站	X キーでもごみ箱へ削除	X key also deletes to Recycle Bin
+隐私	プライバシー	Privacy
+历史记录	履歴	History
+记住最近打开的文件夹、文件和视频播放位置	最近開いたフォルダー・ファイルと動画の再生位置を記録	Remember recent folders, files and video positions
+已记录 {0} 条 · 关闭后会立即清空，不再记录	{0} 件記録済み · オフにするとすぐ消去し、以後記録しません	{0} entries · Turning it off clears them and stops recording
+已关闭：不记录任何浏览历史	オフ：閲覧履歴を一切記録しません	Off: no browsing history is kept
+显示	表示	Display
+切图动画	切り替えアニメーション	Transition
+淡入淡出	フェード	Crossfade
+小图放大	小さい画像の拡大	Upscale small images
+不放大	拡大しない	Don't upscale
+最多 2×	最大 2×	Up to 2×
+最多 3×	最大 3×	Up to 3×
+最多 4×	最大 4×	Up to 4×
+铺满窗口	ウィンドウいっぱい	Fill window
+低分辨率图片和视频自动放大到适应窗口，用双三次插值保持清晰	低解像度の画像と動画をウィンドウに合わせて拡大し、バイキュービック補間でくっきり表示	Low-resolution images and videos are upscaled to fit, with bicubic filtering to stay sharp
+看图按钮	ビューアーのボタン	Viewer buttons
+右上角关闭按钮和左右翻页箭头（鼠标不动时自动隐藏）	右上の閉じるボタンと左右の送りボタン（マウスを止めると自動で隠れます）	Close button at top right and page arrows (hide when the mouse stops)
+按图片 ICC 与显示器配置转换颜色	画像の ICC とディスプレイのプロファイルで色を変換	Convert colors using the image ICC and display profile
+系统	システム	System
+默认看图软件	既定の画像ビューアー	Default image viewer
+已登记	登録済み	Registered
+去系统里设为默认…	Windows で既定に設定…	Set as default in Windows…
+取消登记	登録を解除	Unregister
+登记到“打开方式”和默认应用	「プログラムから開く」と既定のアプリに登録	Register in "Open with" and Default apps
+只写当前用户的注册表，不需要管理员权限，随时可以取消	現在のユーザーのレジストリのみに書き込み、管理者権限は不要。いつでも解除できます	Writes only to your user registry, no admin rights needed. You can undo it anytime
+主题	テーマ	Theme
+背景图片（显示在浏览页）	背景画像（ブラウザーに表示）	Background image (shown in the browser)
+未选择	未選択	None
+选择…	選択…	Choose…
+清除	クリア	Clear
+遮罩浓度	オーバーレイの濃さ	Overlay strength
+基础明暗	ベースの明暗	Base tone
+深色	ダーク	Dark
+浅色	ライト	Light
+颜色（只影响「{0}」）	色（「{0}」のみに適用）	Colors (only for "{0}")
+强调色	アクセントカラー	Accent
+浏览背景	ブラウザーの背景	Browser background
+侧栏与面板	サイドバーとパネル	Sidebar & panels
+看图背景	ビューアーの背景	Viewer background
+文字	文字	Text
+恢复	リセット	Reset
+这套主题全部恢复默认颜色	このテーマの色をすべて既定に戻す	Reset all colors of this theme
+播完后	再生終了後	When playback ends
+停止	停止	Stop
+循环	ループ	Loop
+播放下一个	次を再生	Play next
+截图	スクリーンショット	Screenshots
+保存到	保存先	Save to
+视频旁 _screenshots	動画の横の _screenshots	_screenshots next to the video
+视频同目录	動画と同じフォルダー	Same folder as the video
+自定义	カスタム	Custom
+未选择（先存到 _screenshots）	未選択（_screenshots に保存）	Not set (saving to _screenshots)
+PNG 无损	PNG 無劣化	PNG lossless
+JPG 高质量	JPG 高画質	JPG high quality
+文件名形如 视频名_00h12m34s560ms_marked.png；每次截图都会在该位置自动打点。	ファイル名は 動画名_00h12m34s560ms_marked.png の形式。撮影するたびにその位置へ自動でマーカーを追加します。	Files are named like video_00h12m34s560ms_marked.png. Each screenshot also adds a marker at that point.
+快剪（入出点无损导出）	クイックカット（イン点・アウト点を無劣化で書き出し）	Quick cut (lossless export between in/out points)
+未找到：把 ffmpeg.exe 放到 SwiftView 旁边，或点“选择…”	見つかりません：ffmpeg.exe を SwiftView の横に置くか、「選択…」をクリック	Not found: put ffmpeg.exe next to SwiftView, or click "Choose…"
+自动	自動	Auto
+看视频时 Shift+I / Shift+O 设入点出点，Ctrl+Shift+E 导出到视频旁的 _clips 文件夹。不重新编码，起点会对齐到前一个关键帧（通常早 1~2 秒）。	動画再生中に Shift+I / Shift+O でイン点・アウト点を設定し、Ctrl+Shift+E で動画の横の _clips フォルダーに書き出します。再エンコードしないため、開始位置は直前のキーフレームに揃います（通常 1~2 秒早くなります）。	While watching, set in/out points with Shift+I / Shift+O, then Ctrl+Shift+E exports to the _clips folder next to the video. No re-encoding, so the start snaps to the previous keyframe (usually 1–2 s earlier).
+时间轴标记	タイムラインマーカー	Timeline markers
+已保存	保存済み	Saved
+{0} 个视频有标记（只存在本机）	{0} 本の動画にマーカーがあります（このPCのみに保存）	{0} videos have markers (stored on this PC only)
+清空视频标记记录	動画マーカーの記録を消去	Clear video markers
+按下新的组合键，Esc 取消	新しいキーの組み合わせを押してください。Esc でキャンセル	Press a new key combination, Esc to cancel
+红色的键有冲突，同一界面里只会触发其中一个	赤いキーは重複しています。同じ画面ではどちらか一方しか動作しません	Red keys conflict; only one of them works on the same screen
+单击按键可修改，右键删除；+ 添加第二个键	キーをクリックで変更、右クリックで削除。+ で 2 つ目のキーを追加	Click a key to change it, right-click to remove, + to add another
+全部恢复默认	すべて既定に戻す	Reset all
+按键…	キーを押す…	Press a key…
+与「{0}」冲突	「{0}」と重複	Conflicts with "{0}"
+」「	」「	", "
+默认：{0}	既定：{0}	Default: {0}
+固定按键	固定キー	Fixed keys
+Esc 返回 / 退出 · 1~9 移动到归类目录（Shift 复制，Ctrl 设置）· 浏览页方向键 / PgUp / PgDn / Home / End / Enter 导航	Esc 戻る / 終了 · 1~9 で仕分け先へ移動（Shift でコピー、Ctrl で設定）· ブラウザーは矢印 / PgUp / PgDn / Home / End / Enter で移動	Esc back / quit · 1–9 move to sort folder (Shift copies, Ctrl sets) · Browser: arrows / PgUp / PgDn / Home / End / Enter to navigate
+归类目录（看图时按 1~9 移动，Shift+数字复制）	仕分け先（ビューアーで 1~9 で移動、Shift+数字でコピー）	Sort folders (1–9 in the viewer moves, Shift+number copies)
+未设置	未設定	Not set
+预读内存上限	先読みメモリの上限	Prefetch memory limit
+当前 {0}	現在 {0}	Current {0}
+缩略图缓存上限	サムネイルキャッシュの上限	Thumbnail cache limit
+缩略图缓存	サムネイルキャッシュ	Thumbnail cache
+磁盘占用 {0}	ディスク使用量 {0}	Disk usage {0}
+被另一个窗口占用，本窗口只用内存	別のウィンドウが使用中のため、このウィンドウはメモリのみ使用	In use by another window; this window uses memory only
+缩略图缓存位置	サムネイルキャッシュの場所	Thumbnail cache location
+更改…	変更…	Change…
+恢复默认	既定に戻す	Restore default
+视频标记	動画マーカー	Video markers
+{0} 个视频	{0} 本の動画	{0} videos
+{0} 个文件	{0} 個のファイル	{0} files
+文件夹排序记忆	フォルダーごとの並べ替え記憶	Per-folder sort memory
+{0} 个文件夹	{0} 個のフォルダー	{0} folders
+SwiftView {0}  ·  所有数据只存在本机	SwiftView {0}  ·  データはすべてこの PC だけに保存	SwiftView {0}  ·  All data stays on this PC
+配置文件：{0}	設定ファイル：{0}	Config file: {0}
+打开位置	場所を開く	Open location
+找不到文件：{0}	ファイルが見つかりません：{0}	File not found: {0}
+没有文件	ファイルがありません	No files
+无效路径	無効なパス	Invalid path
+无法创建拖放数据：{0}	ドラッグデータを作成できません：{0}	Can't create drag data: {0}
+拖放失败：{0}	ドラッグに失敗しました：{0}	Drag failed: {0}
+拖出到其他软件仅在 Windows 上可用	他のソフトへのドラッグは Windows のみ対応	Dragging into other apps is Windows only
+复制文件仅在 Windows 上可用	ファイルのコピーは Windows のみ対応	Copying files is Windows only
+无法创建截图文件夹 {0}：{1}	スクリーンショットフォルダー {0} を作成できません：{1}	Can't create screenshot folder {0}: {1}
+截图保存失败：{0}（{1}）	スクリーンショットの保存に失敗しました：{0}（{1}）	Failed to save screenshot: {0} ({1})
+导出失败：{0}（{1}）	書き出しに失敗しました：{0}（{1}）	Export failed: {0} ({1})
+无法创建目录：{0}	フォルダーを作成できません：{0}	Can't create folder: {0}
+旧缓存没能搬过去（{0}），新位置从空开始	古いキャッシュを移せませんでした（{0}）。新しい場所は空から始めます	Couldn't move the old cache ({0}); the new location starts empty
+新位置无法写入缓存	新しい場所にキャッシュを書き込めません	Can't write the cache to the new location
+普通	ノーマル	Standard
+暗黑护眼	ダーク（目に優しい）	Dark (easy on the eyes)
+专业剪辑	プロ編集	Pro editing
+明亮干净，白天用	明るくすっきり、昼間向け	Bright and clean, for daytime
+低对比暖灰，久看不累	低コントラストの暖かいグレー、長時間でも疲れにくい	Low-contrast warm gray, easy for long sessions
+中性石墨 + 琥珀色，剪辑软件质感	ニュートラルなグラファイト + アンバー、編集ソフトの質感	Neutral graphite with amber, like an editing suite
+自己的背景图和配色	自分の背景画像と配色	Your own background and colors
+ 渐进式	 プログレッシブ	 progressive
+视频播放仅支持 Windows	動画再生は Windows のみ対応	Video playback is Windows only
+Media Foundation 不可用（{0}）	Media Foundation を使えません（{0}）	Media Foundation unavailable ({0})
+无法播放视频（{0}）	動画を再生できません（{0}）	Can't play the video ({0})
+截图失败：{0}	スクリーンショットに失敗しました：{0}	Screenshot failed: {0}
+系统缺少这个视频的解码器。H.265/HEVC 需在微软商店安装“HEVC 视频扩展”，AV1 需安装“AV1 视频扩展”	この動画のデコーダーがありません。H.265/HEVC は Microsoft Store で「HEVC ビデオ拡張機能」、AV1 は「AV1 Video Extension」が必要です	No decoder for this video. H.265/HEVC needs "HEVC Video Extensions" and AV1 needs "AV1 Video Extension" from the Microsoft Store
+Windows 不支持这种视频格式或编码	Windows はこの動画形式またはコーデックに対応していません	Windows doesn't support this video format or codec
+视频解码出错，文件可能已损坏	動画のデコードでエラーが発生しました。ファイルが壊れている可能性があります	Video decoding error; the file may be damaged
+视频已加密，无法播放	動画が暗号化されているため再生できません	The video is encrypted and can't be played
+无法播放（错误 0x{0}）	再生できません（エラー 0x{0}）	Can't play (error 0x{0})
+循环播放：开 (L)	ループ再生：オン (L)	Loop: on (L)
+循环播放：关 (L)	ループ再生：オフ (L)	Loop: off (L)
+恢复原速 (Z)	通常速度に戻す (Z)	Normal speed (Z)

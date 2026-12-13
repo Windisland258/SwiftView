@@ -13,7 +13,7 @@ One portable exe. Huge photos open instantly; thumbnails, video, compare and cul
 |---|---|---|
 | ![Compare](docs/screenshots/compare.png) | ![Viewer](docs/screenshots/viewer.png) | ![Themes](docs/screenshots/themes.png) |
 
-> The user interface is currently in Simplified Chinese only.
+> The interface is available in English, 日本語 and 中文. Switch any time in Settings → General → Language; the first launch follows your Windows display language.
 
 ## Highlights
 - **Fast**: Rust + wgpu (DX12). Background decoding with read-ahead, tiled rendering for huge images (30,000 px / 100 MB+ stays smooth), embedded previews first for large files on slow HDDs.
@@ -24,11 +24,12 @@ One portable exe. Huge photos open instantly; thumbnails, video, compare and cul
 - **Video**: Media Foundation hardware decoding, PotPlayer-style keys, frame stepping, hold → for 3× speed, screenshots with a timeline overlay, markers exported as Premiere CSV, lossless ffmpeg trimming, hover scrubbing on thumbnails.
 - **Works with other apps**: drag thumbnails straight into Premiere, Photoshop or chat apps; Ctrl+C on a multi-selection copies the files.
 - **Looks**: Light / Dark (eye-care) / Studio (video-editor style) / Custom (with your own background image) themes, all recolorable; every shortcut is customizable.
-- **History**: the home page lists recently opened folders and files, and videos resume where you left off. On by default; turn it off in Settings → 常规 (General), which also wipes it.
+- **History**: the home page lists recently opened folders and files, and videos resume where you left off. On by default; turn it off in Settings → General, which also wipes it.
+- **Three languages**: English / 日本語 / 中文, switchable live in Settings → General → Language.
 
 ## Download & setup
 1. Download `SwiftView.exe` from [Releases](../../releases) and run it from any folder (Windows 10 / 11, x64). No installer.
-2. To open images with it by double-click: Settings → 常规 (General) → 系统 (System) → register, then pick SwiftView as default in the Windows Settings page that opens.
+2. To open images with it by double-click: Settings → General → System → register, then pick SwiftView as default in the Windows Settings page that opens.
 3. Clip export needs [ffmpeg](https://ffmpeg.org/download.html): put it next to the exe, on PATH, or in an `FFmpeg` folder on any drive and it will be found automatically.
 
 ## Usage
@@ -70,6 +71,9 @@ Wheel to zoom, drag to pan, hold to see 1:1, 0 / R to reset; 1–4 or ←→ to 
 | Pan | Drag when zoomed |
 | Move / resize window | Drag empty area or Alt+drag / drag edges |
 | Back to browser | Enter / Esc / double-click when fitted |
+| Rotate 90° (view only, file untouched, resets on the next image) | Ctrl+R clockwise / Ctrl+L counterclockwise |
+| Shortcut list for the current screen | F1 |
+| Quit from the browser / home page | Esc twice (the first press shows a hint, so it never closes by accident) |
 | Context menu | Copy image or path, show in Explorer, rename, move / copy to, delete |
 | Copy image | Ctrl+C |
 | Rename | F2 (undo with Ctrl+Z) |
@@ -106,7 +110,7 @@ Wheel to zoom, drag to pan, hold to see 1:1, 0 / R to reset; 1–4 or ←→ to 
 | Preview a time | Hover the progress bar; hover a video thumbnail and move left / right |
 | Codec, fps, bitrate, HDR, audio | I (info drawer) |
 
-All shortcuts can be changed in Settings → 快捷键 (Shortcuts).
+All shortcuts can be changed in Settings → Shortcuts. Press F1 anywhere for a cheat sheet.
 
 ## Known limitations
 - Windows 10 / 11 (x64) only.

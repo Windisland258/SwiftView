@@ -128,8 +128,8 @@ pub fn draw(ctx: &egui::Context, o: &Overlay) {
     if o.empty {
         let c = screen.center();
         painter.text(c + vec2(0.0, -64.0), Align2::CENTER_CENTER, "SwiftView", font(30.0), t::text());
-        painter.text(c + vec2(0.0, -30.0), Align2::CENTER_CENTER, "极速看图", font(13.0), t::text3());
-        let hints = [("拖入", "把图片或文件夹拖进窗口"), ("双击", "在资源管理器里用 SwiftView 打开图片"), ("Esc", "退出")];
+        painter.text(c + vec2(0.0, -30.0), Align2::CENTER_CENTER, crate::i18n::tr("极速看图"), font(13.0), t::text3());
+        let hints = [(crate::i18n::tr("拖入"), crate::i18n::tr("把图片或文件夹拖进窗口")), (crate::i18n::tr("双击"), crate::i18n::tr("在资源管理器里用 SwiftView 打开图片")), ("Esc", crate::i18n::tr("退出"))];
         for (i, (k, d)) in hints.iter().enumerate() {
             let y = c.y + 24.0 + i as f32 * 30.0;
             keycap(&painter, pos2(c.x - 70.0, y), k);
@@ -140,7 +140,7 @@ pub fn draw(ctx: &egui::Context, o: &Overlay) {
     // ── 错误卡片 ──
     if let Some((name, msg)) = &o.error {
         let w = 420.0f32.min(screen.width() - 40.0);
-        let title = painter.layout(format!("无法显示 {name}"), font(14.0), t::text(), w - 40.0);
+        let title = painter.layout(crate::tf!("无法显示 {0}", name), font(14.0), t::text(), w - 40.0);
         let body = painter.layout(msg.clone(), font(12.5), t::text2(), w - 40.0);
         let h = title.size().y + body.size().y + 52.0;
         let rect = Rect::from_center_size(screen.center(), vec2(w, h));

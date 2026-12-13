@@ -22,8 +22,8 @@ pub fn read(_path: &Path) -> MediaInfo {
     MediaInfo {
         native: Some((1280, 720)),
         duration: Some(60.0),
-        video: vec![("编码", "H.264 / AVC · High".into()), ("帧率", "30 fps".into()), ("码率", "8.0 Mbps".into()), ("位深", "8 bit".into())],
-        audio: vec![("编码", "AAC".into()), ("声道", "2（立体声）".into()), ("采样率", "48 kHz".into())],
+        video: vec![(crate::i18n::tr("编码"), "H.264 / AVC · High".into()), (crate::i18n::tr("帧率"), "30 fps".into()), (crate::i18n::tr("码率"), "8.0 Mbps".into()), (crate::i18n::tr("位深"), "8 bit".into())],
+        audio: vec![(crate::i18n::tr("编码"), "AAC".into()), (crate::i18n::tr("声道"), crate::i18n::tr("2（立体声）").into()), (crate::i18n::tr("采样率"), "48 kHz".into())],
     }
 }
 
@@ -58,7 +58,7 @@ pub fn read(path: &Path) -> MediaInfo {
                 let sub = t.GetGUID(&MF_MT_SUBTYPE).unwrap_or_default();
                 let profile = u32_(&MF_MT_MPEG2_PROFILE);
                 let (codec, prof, ten_bit) = video_codec(&sub, profile);
-                info.video.push(("编码", if prof.is_empty() { codec } else { format!("{codec} · {prof}") }));
+                info.video.push((crate::i18n::tr("编码"), if prof.is_empty() { codec } else { format!("{codec} · {prof}") }));
                 if let Some(fs) = u64_(&MF_MT_FRAME_SIZE) {
                     let (w, h) = ((fs >> 32) as u32, fs as u32);
                     if w > 0 && h > 0 {
@@ -71,13 +71,13 @@ pub fn read(path: &Path) -> MediaInfo {
                         let f = n / d;
                         let s = if (f - f.round()).abs() < 0.005 { format!("{:.0} fps", f) } else { format!("{f:.3} fps") };
                         let interlaced = u32_(&MF_MT_INTERLACE_MODE).is_some_and(|m| m != 2 && m != 7);
-                        info.video.push(("帧率", if interlaced { format!("{s}（隔行）") } else { s }));
+                        info.video.push((crate::i18n::tr("帧率"), if interlaced { crate::tf!("{0}（隔行）", s) } else { s }));
                     }
                 }
                 if let Some(b) = u32_(&MF_MT_AVG_BITRATE).filter(|b| *b > 0) {
-                    info.video.push(("码率", fmt_bitrate(b as f64)));
+                    info.video.push((crate::i18n::tr("码率"), fmt_bitrate(b as f64)));
                 }
-                info.video.push(("位深", if ten_bit { "10 bit" } else { "8 bit" }.into()));
+                info.video.push((crate::i18n::tr("位深"), if ten_bit { "10 bit" } else { "8 bit" }.into()));
                 let transfer = u32_(&MF_MT_TRANSFER_FUNCTION);
                 let prim = u32_(&MF_MT_VIDEO_PRIMARIES);
                 let hdr = match transfer {
@@ -93,34 +93,34 @@ pub fn read(path: &Path) -> MediaInfo {
                     _ => "",
                 };
                 let dyn_ = hdr.unwrap_or("SDR");
-                info.video.push(("动态范围", if gamut.is_empty() { dyn_.to_string() } else { format!("{dyn_} · {gamut}") }));
+                info.video.push((crate::i18n::tr("动态范围"), if gamut.is_empty() { dyn_.to_string() } else { format!("{dyn_} · {gamut}") }));
                 if let Some(r) = u32_(&MF_MT_VIDEO_ROTATION).filter(|r| *r != 0) {
-                    info.video.push(("旋转", format!("{r}°")));
+                    info.video.push((crate::i18n::tr("旋转"), format!("{r}°")));
                 }
             }
             if let Ok(t) = reader.GetNativeMediaType(AUDIO, 0) {
                 let u32_ = |k: &windows::core::GUID| t.GetUINT32(k).ok();
                 let sub = t.GetGUID(&MF_MT_SUBTYPE).unwrap_or_default();
-                info.audio.push(("编码", audio_codec(&sub)));
+                info.audio.push((crate::i18n::tr("编码"), audio_codec(&sub)));
                 if let Some(c) = u32_(&MF_MT_AUDIO_NUM_CHANNELS) {
                     let name = match c {
-                        1 => "（单声道）",
-                        2 => "（立体声）",
-                        6 => "（5.1）",
-                        8 => "（7.1）",
+                        1 => crate::i18n::tr("（单声道）"),
+                        2 => crate::i18n::tr("（立体声）"),
+                        6 => crate::i18n::tr("（5.1）"),
+                        8 => crate::i18n::tr("（7.1）"),
                         _ => "",
                     };
-                    info.audio.push(("声道", format!("{c}{name}")));
+                    info.audio.push((crate::i18n::tr("声道"), format!("{c}{name}")));
                 }
                 if let Some(sr) = u32_(&MF_MT_AUDIO_SAMPLES_PER_SECOND) {
                     let k = sr as f64 / 1000.0;
-                    info.audio.push(("采样率", if k.fract() == 0.0 { format!("{k:.0} kHz") } else { format!("{k:.1} kHz") }));
+                    info.audio.push((crate::i18n::tr("采样率"), if k.fract() == 0.0 { format!("{k:.0} kHz") } else { format!("{k:.1} kHz") }));
                 }
                 if let Some(b) = u32_(&MF_MT_AUDIO_AVG_BYTES_PER_SECOND).filter(|b| *b > 0) {
-                    info.audio.push(("码率", fmt_bitrate(b as f64 * 8.0)));
+                    info.audio.push((crate::i18n::tr("码率"), fmt_bitrate(b as f64 * 8.0)));
                 }
                 if let Some(bits) = u32_(&MF_MT_AUDIO_BITS_PER_SAMPLE).filter(|b| *b > 0) {
-                    info.audio.push(("位深", format!("{bits} bit")));
+                    info.audio.push((crate::i18n::tr("位深"), format!("{bits} bit")));
                 }
             }
         }
@@ -206,7 +206,7 @@ fn audio_codec(g: &windows::core::GUID) -> String {
     } else if *g == MFAudioFormat_PCM || *g == MFAudioFormat_LPCM {
         "PCM"
     } else if *g == MFAudioFormat_Float {
-        "PCM（浮点）"
+        crate::i18n::tr("PCM（浮点）")
     } else if *g == MFAudioFormat_FLAC {
         "FLAC"
     } else if *g == MFAudioFormat_ALAC {

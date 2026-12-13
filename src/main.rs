@@ -67,6 +67,7 @@ fn main() {
     });
 
     let cfg = config::Config::load();
+    i18n::set(i18n::Lang::resolve(&cfg.lang));
     view::set_upscale_max(cfg.upscale_max);
     let color = color::ColorCtx::new(cfg.color_management);
     let budget = (cfg.cache_budget_mb.clamp(256, 1 << 20) as usize) << 20;

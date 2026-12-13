@@ -95,7 +95,7 @@ fn run(ffmpeg: &Path, args: &[String]) -> Result<(), String> {
         use std::os::windows::process::CommandExt;
         cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW：不弹黑窗
     }
-    let out = cmd.output().map_err(|e| format!("无法启动 ffmpeg：{e}"))?;
+    let out = cmd.output().map_err(|e| crate::tf!("无法启动 ffmpeg：{0}", e))?;
     if out.status.success() {
         return Ok(());
     }
@@ -108,7 +108,7 @@ fn run(ffmpeg: &Path, args: &[String]) -> Result<(), String> {
 pub fn export(ffmpeg: &Path, src: &Path, a: f64, b: f64) -> Result<PathBuf, String> {
     let out = out_path(src, a, b);
     if let Some(d) = out.parent() {
-        std::fs::create_dir_all(d).map_err(|e| format!("无法创建 _clips 文件夹：{e}"))?;
+        std::fs::create_dir_all(d).map_err(|e| crate::tf!("无法创建 _clips 文件夹：{0}", e))?;
     }
     let base = |maps: &[&str]| -> Vec<String> {
         let mut v: Vec<String> = ["-hide_banner", "-nostdin", "-y", "-ss"].iter().map(|s| s.to_string()).collect();
@@ -135,7 +135,7 @@ pub fn export(ffmpeg: &Path, src: &Path, a: f64, b: f64) -> Result<PathBuf, Stri
         }
         Err(e) => {
             let _ = std::fs::remove_file(&out);
-            Err(format!("导出失败：{e}"))
+            Err(crate::tf!("导出失败：{0}", e))
         }
     }
 }

@@ -27,48 +27,48 @@ pub struct Metadata {
 pub fn read(path: &Path, img: Option<&DecodedImage>) -> Metadata {
     let mut basic = Vec::new();
     let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-    basic.push(("文件名", name));
+    basic.push((crate::i18n::tr("文件名"), name));
     if let Some(dir) = path.parent() {
-        basic.push(("位置", dir.display().to_string()));
+        basic.push((crate::i18n::tr("位置§文件"), dir.display().to_string()));
     }
     let video = crate::video::is_video_path(path);
     let media = if video { media::read(path) } else { media::MediaInfo::default() };
     if video {
         if let Some((w, h)) = media.native.or(img.map(|i| (i.width(), i.height()))) {
-            basic.push(("分辨率", format!("{w} × {h}")));
+            basic.push((crate::i18n::tr("分辨率"), format!("{w} × {h}")));
         }
-        basic.push(("格式", path.extension().map(|e| e.to_string_lossy().to_uppercase()).unwrap_or_default()));
+        basic.push((crate::i18n::tr("格式"), path.extension().map(|e| e.to_string_lossy().to_uppercase()).unwrap_or_default()));
         if let Some(d) = media.duration {
-            basic.push(("时长", crate::shot::clock(d)));
+            basic.push((crate::i18n::tr("时长"), crate::shot::clock(d)));
             if let Ok(md) = std::fs::metadata(path)
                 && d > 0.0
             {
-                basic.push(("总码率", media::fmt_bitrate(md.len() as f64 * 8.0 / d)));
+                basic.push((crate::i18n::tr("总码率"), media::fmt_bitrate(md.len() as f64 * 8.0 / d)));
             }
         }
     } else if let Some(img) = img {
         let (w, h) = (img.width(), img.height());
-        basic.push(("分辨率", format!("{w} × {h}")));
-        basic.push(("像素总量", format!("{:.1} MP", w as f64 * h as f64 / 1e6)));
-        basic.push(("格式", img.format.to_string()));
+        basic.push((crate::i18n::tr("分辨率"), format!("{w} × {h}")));
+        basic.push((crate::i18n::tr("像素总量"), format!("{:.1} MP", w as f64 * h as f64 / 1e6)));
+        basic.push((crate::i18n::tr("格式"), crate::i18n::tr(img.format).to_string()));
     }
     if let Some(img) = img.filter(|i| i.format != "视频") {
         let icc_name = img.icc.as_deref().and_then(icc::description);
         let color = match (&img.icc, icc_name) {
             (Some(_), Some(n)) => n,
-            (Some(_), None) => "内嵌 ICC（未命名）".into(),
-            (None, _) => "sRGB（无内嵌 ICC）".into(),
+            (Some(_), None) => crate::i18n::tr("内嵌 ICC（未命名）").into(),
+            (None, _) => crate::i18n::tr("sRGB（无内嵌 ICC）").into(),
         };
-        basic.push(("色彩配置", color));
-        basic.push(("色彩管理", if img.color_managed { "已转换到显示器" } else { "未转换" }.into()));
+        basic.push((crate::i18n::tr("色彩配置"), color));
+        basic.push((crate::i18n::tr("色彩管理"), if img.color_managed { crate::i18n::tr("已转换到显示器") } else { crate::i18n::tr("未转换") }.into()));
     }
     if let Ok(md) = std::fs::metadata(path) {
-        basic.push(("文件大小", format!("{}（{} 字节）", crate::util::format_size(md.len()), group(md.len()))));
+        basic.push((crate::i18n::tr("文件大小"), crate::tf!("{0}（{1} 字节）", crate::util::format_size(md.len()), group(md.len()))));
         if let Ok(t) = md.created() {
-            basic.push(("创建时间", fmt_time(t)));
+            basic.push((crate::i18n::tr("创建时间"), fmt_time(t)));
         }
         if let Ok(t) = md.modified() {
-            basic.push(("修改时间", fmt_time(t)));
+            basic.push((crate::i18n::tr("修改时间"), fmt_time(t)));
         }
     }
 
@@ -110,22 +110,22 @@ fn read_exif(path: &Path) -> (Vec<(&'static str, String)>, Option<String>) {
             out.push((label, v));
         }
     };
-    push("相机品牌", get(Tag::Make));
-    push("相机型号", get(Tag::Model));
-    push("镜头", get(Tag::LensModel));
-    push("焦距", get(Tag::FocalLength));
-    push("等效焦距", get(Tag::FocalLengthIn35mmFilm));
-    push("光圈", get(Tag::FNumber));
-    push("快门", get(Tag::ExposureTime));
+    push(crate::i18n::tr("相机品牌"), get(Tag::Make));
+    push(crate::i18n::tr("相机型号"), get(Tag::Model));
+    push(crate::i18n::tr("镜头"), get(Tag::LensModel));
+    push(crate::i18n::tr("焦距"), get(Tag::FocalLength));
+    push(crate::i18n::tr("等效焦距"), get(Tag::FocalLengthIn35mmFilm));
+    push(crate::i18n::tr("光圈"), get(Tag::FNumber));
+    push(crate::i18n::tr("快门"), get(Tag::ExposureTime));
     push("ISO", get(Tag::PhotographicSensitivity));
-    push("曝光补偿", get(Tag::ExposureBiasValue));
-    push("拍摄时间", get(Tag::DateTimeOriginal));
-    push("闪光灯", get(Tag::Flash));
-    push("白平衡", get(Tag::WhiteBalance));
-    push("测光模式", get(Tag::MeteringMode));
-    push("方向", get(Tag::Orientation));
-    push("软件", get(Tag::Software));
-    push("作者", get(Tag::Artist));
+    push(crate::i18n::tr("曝光补偿"), get(Tag::ExposureBiasValue));
+    push(crate::i18n::tr("拍摄时间"), get(Tag::DateTimeOriginal));
+    push(crate::i18n::tr("闪光灯"), get(Tag::Flash));
+    push(crate::i18n::tr("白平衡"), get(Tag::WhiteBalance));
+    push(crate::i18n::tr("测光模式"), get(Tag::MeteringMode));
+    push(crate::i18n::tr("方向"), get(Tag::Orientation));
+    push(crate::i18n::tr("软件"), get(Tag::Software));
+    push(crate::i18n::tr("作者"), get(Tag::Artist));
 
     let uc = ex.get_field(Tag::UserComment, In::PRIMARY).and_then(|f| match &f.value {
         exif::Value::Undefined(b, _) => decode_user_comment(b),

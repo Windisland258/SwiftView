@@ -28,7 +28,7 @@ mod imp {
     fn create(path: &str) -> Result<Key, String> {
         let mut k = HKEY::default();
         let r = unsafe { RegCreateKeyExW(HKEY_CURRENT_USER, &HSTRING::from(path), None, None, REG_OPTION_NON_VOLATILE, KEY_WRITE, None, &mut k, None) };
-        if r == ERROR_SUCCESS { Ok(Key(k)) } else { Err(format!("写注册表失败（{path}）：{}", r.0)) }
+        if r == ERROR_SUCCESS { Ok(Key(k)) } else { Err(crate::tf!("写注册表失败（{0}）：{1}", path, r.0)) }
     }
 
     fn set(k: &Key, name: &str, value: &str) -> Result<(), String> {
@@ -36,7 +36,7 @@ mod imp {
         let bytes = unsafe { std::slice::from_raw_parts(w.as_ptr() as *const u8, w.len() * 2) };
         let name = HSTRING::from(name);
         let r = unsafe { RegSetValueExW(k.0, if name.is_empty() { PCWSTR::null() } else { PCWSTR(name.as_ptr()) }, None, REG_SZ, Some(bytes)) };
-        if r == ERROR_SUCCESS { Ok(()) } else { Err(format!("写注册表失败：{}", r.0)) }
+        if r == ERROR_SUCCESS { Ok(()) } else { Err(crate::tf!("写注册表失败：{0}", r.0)) }
     }
 
     fn put(path: &str, name: &str, value: &str) -> Result<(), String> {
@@ -51,7 +51,7 @@ mod imp {
         let exe = std::env::current_exe().map_err(|e| e.to_string())?;
         let exe = exe.display().to_string();
         let open = format!("\"{exe}\" \"%1\"");
-        for (prog, name) in [("SwiftView.Image", "SwiftView 图片"), ("SwiftView.Video", "SwiftView 视频")] {
+        for (prog, name) in [("SwiftView.Image", crate::i18n::tr("SwiftView 图片")), ("SwiftView.Video", crate::i18n::tr("SwiftView 视频"))] {
             let base = format!(r"Software\Classes\{prog}");
             put(&base, "", name)?;
             put(&format!(r"{base}\DefaultIcon"), "", &format!("\"{exe}\",0"))?;
@@ -63,7 +63,7 @@ mod imp {
         put(&format!(r"{app}\shell\open\command"), "", &open)?;
         // 默认应用设置里的“SwiftView”条目
         put(CAPS, "ApplicationName", APP)?;
-        put(CAPS, "ApplicationDescription", "极速看图与视频浏览")?;
+        put(CAPS, "ApplicationDescription", crate::i18n::tr("极速看图与视频浏览"))?;
         put(CAPS, "ApplicationIcon", &format!("\"{exe}\",0"))?;
         let fa = create(&format!(r"{CAPS}\FileAssociations"))?;
         let st = create(&format!(r"{app}\SupportedTypes"))?;
@@ -120,7 +120,7 @@ pub fn register() -> Result<(), String> {
     }
     #[cfg(not(windows))]
     {
-        Err("仅 Windows 可用".into())
+        Err(crate::i18n::tr("仅 Windows 可用").into())
     }
 }
 
@@ -131,7 +131,7 @@ pub fn unregister() -> Result<(), String> {
     }
     #[cfg(not(windows))]
     {
-        Err("仅 Windows 可用".into())
+        Err(crate::i18n::tr("仅 Windows 可用").into())
     }
 }
 

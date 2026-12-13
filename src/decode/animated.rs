@@ -42,7 +42,7 @@ pub fn decode(data: &[u8], fmt: ImageFormat) -> Result<Decoded, String> {
         }
     }
     if out.is_empty() {
-        return Err("没有帧".into());
+        return Err(crate::i18n::tr("没有帧").into());
     }
     let first = Rgba { width: out[0].0.width, height: out[0].0.height, pixels: out[0].0.pixels.clone() };
     let anim = if out.len() > 1 { Some(out) } else { None };

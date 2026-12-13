@@ -95,7 +95,7 @@ pub struct App {
     pending_restore: Vec<(FileEntry, usize)>,
 
     scan_rx: Option<Receiver<ScanResult>>,
-    font_rx: Option<Receiver<Vec<u8>>>,
+    font_rx: Option<Receiver<Vec<Vec<u8>>>>,
     scanning: bool,
     files: Vec<FileEntry>,
     index: Option<usize>,
@@ -513,7 +513,7 @@ impl App {
             if let Some(v) = &self.video {
                 v.seek(t, false);
             }
-            self.toast(format!("从 {} 继续播放", crate::shot::clock(t)));
+            self.toast(crate::tf!("从 {0} 继续播放", crate::shot::clock(t)));
         }
         if st.seeking {
             self.seek_since.get_or_insert_with(Instant::now);
@@ -592,7 +592,7 @@ impl App {
                 anim: None,
                 provisional: false,
                 preview: None,
-                format: "视频",
+                format: crate::i18n::tr("视频"),
                 file_size: self.current_size.unwrap_or(0),
                 decode_ms: 0.0,
             });
@@ -606,7 +606,7 @@ impl App {
             self.shown = Some(img);
             self.error = None;
             if self.perf_frame.is_none() {
-                self.perf_frame = Some(format!("视频首帧 {:.0} ms", self.started.elapsed().as_secs_f64() * 1000.0));
+                self.perf_frame = Some(crate::tf!("视频首帧 {0:.0} ms", self.started.elapsed().as_secs_f64() * 1000.0));
             }
         }
         if let Some(old) = self.video_frame.replace(f)
@@ -693,7 +693,7 @@ impl App {
         let Some(i) = self.index else { return };
         match self.files.iter().enumerate().skip(i + 1).find(|(_, e)| crate::video::is_video_path(&e.path)) {
             Some((j, _)) => self.go_to(j),
-            None => self.toast("已经是最后一个视频"),
+            None => self.toast(crate::i18n::tr("已经是最后一个视频")),
         }
     }
 
@@ -722,17 +722,17 @@ impl App {
         let t = self.video_status.position;
         if self.marks.add(&cur, t) {
             let n = self.marks.markers(&cur).len();
-            self.video_osd(format!("已打点 {} · 共 {n} 个", crate::shot::clock(t)));
+            self.video_osd(crate::tf!("已打点 {0} · 共 {1} 个", crate::shot::clock(t), n));
         } else {
-            self.video_osd("这里已经有标记了");
+            self.video_osd(crate::i18n::tr("这里已经有标记了"));
         }
     }
 
     fn remove_marker(&mut self) {
         let Some(cur) = self.current.clone() else { return };
         match self.marks.remove_near(&cur, self.video_status.position, 2.0) {
-            Some(t) => self.video_osd(format!("已删除标记 {}", crate::shot::clock(t))),
-            None => self.video_osd("附近 2 秒内没有标记"),
+            Some(t) => self.video_osd(crate::tf!("已删除标记 {0}", crate::shot::clock(t))),
+            None => self.video_osd(crate::i18n::tr("附近 2 秒内没有标记")),
         }
     }
 
@@ -744,17 +744,17 @@ impl App {
                 self.video_status.position = t;
                 let all = self.marks.markers(&cur);
                 let i = all.iter().position(|x| *x == t).unwrap_or(0);
-                self.video_osd(format!("标记 {}/{} · {}", i + 1, all.len(), crate::shot::clock(t)));
+                self.video_osd(crate::tf!("标记 {0}/{1} · {2}", i + 1, all.len(), crate::shot::clock(t)));
             }
-            None if self.marks.markers(&cur).is_empty() => self.video_osd("还没有标记（按 B 打点）"),
-            None => self.video_osd(if forward { "已是最后一个标记" } else { "已是第一个标记" }),
+            None if self.marks.markers(&cur).is_empty() => self.video_osd(crate::i18n::tr("还没有标记（按 B 打点）")),
+            None => self.video_osd(if forward { crate::i18n::tr("已是最后一个标记") } else { crate::i18n::tr("已是第一个标记") }),
         }
     }
 
     fn export_markers(&mut self, path: PathBuf) {
         let ms = self.marks.markers(&path).to_vec();
         if ms.is_empty() {
-            self.toast("这个视频还没有标记");
+            self.toast(crate::i18n::tr("这个视频还没有标记"));
             return;
         }
         let (tx, rx) = crossbeam_channel::bounded(1);
@@ -777,10 +777,10 @@ impl App {
                     log::info!("截图已保存：{}", out.display());
                     let name = out.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
                     let place = match out.parent().and_then(|p| p.file_name()) {
-                        Some(n) if n == "_screenshots" => "_screenshots 文件夹",
-                        _ => "截图文件夹",
+                        Some(n) if n == "_screenshots" => crate::i18n::tr("_screenshots 文件夹"),
+                        _ => crate::i18n::tr("截图文件夹"),
                     };
-                    self.toast(format!("已截图并打点 · {name}（{place}）"));
+                    self.toast(crate::tf!("已截图并打点 · {0}（{1}）", name, place));
                     // 截图落在当前文件夹或它的子文件夹里：重新扫描，让它出现在列表里
                     if let Some(d) = self.dir.clone()
                         && (out.parent() == Some(d.as_path()) || out.parent().and_then(Path::parent) == Some(d.as_path()))
@@ -803,7 +803,7 @@ impl App {
                 Ok(out) => {
                     log::info!("片段已导出：{}", out.display());
                     let name = out.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-                    self.toast(format!("已导出片段 {name}（_clips 文件夹）"));
+                    self.toast(crate::tf!("已导出片段 {0}（_clips 文件夹）", name));
                     if let Some(d) = self.dir.clone()
                         && out.parent().and_then(Path::parent) == Some(d.as_path())
                     {
@@ -825,7 +825,7 @@ impl App {
                 Ok(out) => {
                     log::info!("标记已导出：{}", out.display());
                     let name = out.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-                    self.toast(format!("已导出 {name}（在视频旁边）"));
+                    self.toast(crate::tf!("已导出 {0}（在视频旁边）", name));
                     if let Some(d) = self.dir.clone()
                         && out.parent() == Some(d.as_path())
                     {
@@ -864,13 +864,13 @@ impl App {
         use crate::keymap::Act as A;
         if let Some(v) = self.video.as_ref() {
             let st = &self.video_status;
-            let seek = |d: f64| (d, format!("{} {:.0} 秒{}", if d < 0.0 { "◀" } else { "" }, d.abs(), if d > 0.0 { " ▶" } else { "" }));
+            let seek = |d: f64| (d, crate::tf!("{0} {1:.0} 秒{2}", if d < 0.0 { "◀" } else { "" }, d.abs(), if d > 0.0 { " ▶" } else { "" }));
             let handled = match act {
                 A::PlayPause => {
                     v.toggle();
                     let resume = st.paused || st.ended;
                     self.video_status.paused = !resume;
-                    self.video_osd(if resume { "播放" } else { "暂停" });
+                    self.video_osd(if resume { crate::i18n::tr("播放") } else { crate::i18n::tr("暂停") });
                     true
                 }
                 A::Back5 | A::Fwd5 | A::Back1 | A::Fwd1 | A::Back30 | A::Fwd30 => {
@@ -900,7 +900,7 @@ impl App {
                     v.set_muted(m);
                     self.cfg.video_muted = m;
                     self.video_status.muted = m;
-                    self.video_osd(if m { "静音" } else { "取消静音" });
+                    self.video_osd(if m { crate::i18n::tr("静音") } else { crate::i18n::tr("取消静音") });
                     true
                 }
                 A::SpeedUp | A::SpeedDown | A::SpeedReset => {
@@ -912,13 +912,13 @@ impl App {
                     .clamp(0.3, 4.0);
                     v.set_rate(r);
                     self.video_status.rate = r;
-                    self.video_osd(format!("速度 {r:.1}×"));
+                    self.video_osd(crate::tf!("速度 {0:.1}×", r));
                     true
                 }
                 A::FrameFwd => {
                     v.step();
                     self.step_back_at = None;
-                    self.video_osd("下一帧");
+                    self.video_osd(crate::i18n::tr("下一帧"));
                     true
                 }
                 A::FrameBack => {
@@ -937,7 +937,7 @@ impl App {
                     self.video_status.paused = true;
                     self.video_status.position = target;
                     self.step_back_at = Some((Instant::now(), target));
-                    self.video_osd("上一帧");
+                    self.video_osd(crate::i18n::tr("上一帧"));
                     true
                 }
                 A::SpeedNext | A::SpeedPrev => {
@@ -949,7 +949,7 @@ impl App {
                     };
                     v.set_rate(nr);
                     self.video_status.rate = nr;
-                    self.video_osd(format!("速度 {}×", fmt_rate(nr)));
+                    self.video_osd(crate::tf!("速度 {0}×", fmt_rate(nr)));
                     true
                 }
                 A::ClipIn | A::ClipOut => {
@@ -959,19 +959,19 @@ impl App {
                         if self.clip.1.is_some_and(|o| o <= t + 0.05) {
                             self.clip.1 = None;
                         }
-                        self.video_osd(format!("入点 {}", crate::shot::clock(t)));
+                        self.video_osd(crate::tf!("入点 {0}", crate::shot::clock(t)));
                     } else {
                         self.clip.1 = Some(t);
                         if self.clip.0.is_some_and(|i| i >= t - 0.05) {
                             self.clip.0 = None;
                         }
-                        self.video_osd(format!("出点 {}", crate::shot::clock(t)));
+                        self.video_osd(crate::tf!("出点 {0}", crate::shot::clock(t)));
                     }
                     true
                 }
                 A::ClipClear => {
                     self.clip = (None, None);
-                    self.video_osd("已清除入出点");
+                    self.video_osd(crate::i18n::tr("已清除入出点"));
                     true
                 }
                 A::ClipExport if !repeat => {
@@ -984,7 +984,7 @@ impl App {
                     v.set_loop(l);
                     self.cfg.video_loop = l;
                     self.video_status.looping = l;
-                    self.video_osd(if l { "循环播放：开" } else { "循环播放：关" });
+                    self.video_osd(if l { crate::i18n::tr("循环播放：开") } else { crate::i18n::tr("循环播放：关") });
                     true
                 }
                 A::ShotMarked | A::ShotClean if !repeat => {
@@ -1129,10 +1129,10 @@ impl App {
                 v.set_paused(true);
                 self.video_status.paused = true;
             }
-            self.video_osd(format!("恢复 {}×", fmt_rate(h.prev_rate)));
+            self.video_osd(crate::tf!("恢复 {0}×", fmt_rate(h.prev_rate)));
         } else if tap {
             v.seek_by(5.0, false);
-            self.video_osd("5 秒 ▶");
+            self.video_osd(crate::i18n::tr("5 秒 ▶"));
         }
         self.last_mouse = Instant::now();
         self.request_redraw();
@@ -1151,23 +1151,23 @@ impl App {
     fn export_clip(&mut self) {
         let Some(src) = self.current.clone() else { return };
         if self.cut_rx.is_some() {
-            self.toast("上一个片段还在导出");
+            self.toast(crate::i18n::tr("上一个片段还在导出"));
             return;
         }
         let dur = self.video_status.duration;
         let (a, b) = match self.clip {
             (None, None) => {
-                self.toast(format!("先用 {} / {} 设入点和出点", self.keymap.hint(crate::keymap::Act::ClipIn), self.keymap.hint(crate::keymap::Act::ClipOut)));
+                self.toast(crate::tf!("先用 {0} / {1} 设入点和出点", self.keymap.hint(crate::keymap::Act::ClipIn), self.keymap.hint(crate::keymap::Act::ClipOut)));
                 return;
             }
             (a, b) => (a.unwrap_or(0.0), b.unwrap_or(dur)),
         };
         if b - a < 0.1 {
-            self.toast("片段太短");
+            self.toast(crate::i18n::tr("片段太短"));
             return;
         }
         let Some(ffmpeg) = crate::clip::find_ffmpeg(&self.cfg.ffmpeg_path) else {
-            self.toast("没找到 ffmpeg.exe：在 设置 → 视频 里指定它的位置");
+            self.toast(crate::i18n::tr("没找到 ffmpeg.exe：在 设置 → 视频 里指定它的位置"));
             return;
         };
         let (tx, rx) = crossbeam_channel::bounded(1);
@@ -1177,7 +1177,7 @@ impl App {
             waker.wake();
         });
         self.cut_rx = Some(rx);
-        self.toast(format!("正在导出片段 {} – {}…", crate::shot::clock(a), crate::shot::clock(b)));
+        self.toast(crate::tf!("正在导出片段 {0} – {1}…", crate::shot::clock(a), crate::shot::clock(b)));
     }
 
     /// 浏览页悬停扫帧：给鼠标下的视频取帧，先取当前段，再由近到远补齐其余段
@@ -1266,7 +1266,7 @@ impl App {
                 self.backdrop = Some((path, tex));
             }
             _ => {
-                self.toast("背景图片打不开，换一张试试");
+                self.toast(crate::i18n::tr("背景图片打不开，换一张试试"));
                 self.backdrop = None;
                 self.browser.set_backdrop(None);
             }
@@ -1287,7 +1287,7 @@ impl App {
         self.video_status.muted = false;
         self.cfg.video_volume = nv;
         self.cfg.video_muted = false;
-        self.video_osd(format!("音量 {:.0}%", nv * 100.0));
+        self.video_osd(crate::tf!("音量 {0:.0}%", nv * 100.0));
     }
 
     /// 控制条透明度：暂停 / 刚动过鼠标 / 悬停时显示，否则 2 秒后淡出
@@ -1475,7 +1475,7 @@ impl App {
         self.release_file(&e.path);
         self.ops.submit(Action::Trashed { entry: e, index: i });
         self.remove_at(i);
-        self.toast("已移入回收站 · Ctrl+Z 撤销");
+        self.toast(crate::i18n::tr("已移入回收站 · Ctrl+Z 撤销"));
     }
 
     fn file_to_slot(&mut self, i: usize, slot: usize, copy: bool) {
@@ -1484,15 +1484,15 @@ impl App {
             self.release_file(&e.path);
         }
         let Some(dir) = self.cfg.slot(slot).or_else(|| self.pick_slot(slot)) else {
-            self.toast(format!("归类目录 {} 未设置（Ctrl+{} 设置）", slot + 1, slot + 1));
+            self.toast(crate::tf!("归类目录 {0} 未设置（Ctrl+{0} 设置）", slot + 1));
             return;
         };
         if !dir.is_dir() {
-            self.toast(format!("目录不存在：{}", dir.display()));
+            self.toast(crate::tf!("目录不存在：{0}", dir.display()));
             return;
         }
         if e.path.parent() == Some(dir.as_path()) {
-            self.toast("已经在该目录中");
+            self.toast(crate::i18n::tr("已经在该目录中"));
             return;
         }
         let Some(name) = e.path.file_name() else { return };
@@ -1501,13 +1501,13 @@ impl App {
         if copy {
             // 复制在后台线程做（大视频复制可能要好几秒）
             self.ops.submit(Action::CopyFile { from: e.path.clone(), to });
-            self.toast(format!("已复制到 {dir_name}"));
+            self.toast(crate::tf!("已复制到 {0}", dir_name));
         } else {
             self.marks.rename(&e.path, &to);
             self.history.rename(&e.path, &to);
             self.ops.submit(Action::Moved { entry: e, index: i, to });
             self.remove_at(i);
-            self.toast(format!("已移至 {dir_name}"));
+            self.toast(crate::tf!("已移至 {0}", dir_name));
         }
     }
 
@@ -1540,7 +1540,7 @@ impl App {
         self.ops.submit(Action::Group(group));
         self.browser.multi.clear();
         self.browser.sel_ver += 1;
-        self.toast(format!("已将 {n} 项移入回收站 · Ctrl+Z 撤销"));
+        self.toast(crate::tf!("已将 {0} 项移入回收站 · Ctrl+Z 撤销", n));
     }
 
     fn batch_slot(&mut self, paths: Vec<PathBuf>, slot: usize, copy: bool) {
@@ -1552,15 +1552,15 @@ impl App {
             return;
         }
         let Some(dir) = self.cfg.slot(slot).or_else(|| self.pick_slot(slot)) else {
-            self.toast(format!("归类目录 {} 未设置（Ctrl+{} 设置）", slot + 1, slot + 1));
+            self.toast(crate::tf!("归类目录 {0} 未设置（Ctrl+{0} 设置）", slot + 1));
             return;
         };
         if !dir.is_dir() {
-            self.toast(format!("目录不存在：{}", dir.display()));
+            self.toast(crate::tf!("目录不存在：{0}", dir.display()));
             return;
         }
         if self.dir.as_deref() == Some(dir.as_path()) {
-            self.toast("已经在该目录中");
+            self.toast(crate::i18n::tr("已经在该目录中"));
             return;
         }
         let mut group = Vec::new();
@@ -1594,7 +1594,7 @@ impl App {
             self.browser.sel_ver += 1;
         self.browser.sel_ver += 1;
         }
-        self.toast(format!("已{} {n} 项到 {dn} · Ctrl+Z 撤销", if copy { "复制" } else { "移动" }));
+        self.toast(if copy { crate::tf!("已复制 {0} 项到 {1} · Ctrl+Z 撤销", n, dn) } else { crate::tf!("已移动 {0} 项到 {1} · Ctrl+Z 撤销", n, dn) });
     }
 
     fn toggle_picks(&mut self, paths: Vec<PathBuf>) {
@@ -1604,17 +1604,17 @@ impl App {
         let on = self.marks.toggle_picks(&paths);
         let n = paths.len();
         self.toast(match (on, n) {
-            (true, 1) => "已精选".to_string(),
-            (false, 1) => "已取消精选".to_string(),
-            (true, n) => format!("已精选 {n} 项"),
-            (false, n) => format!("已取消 {n} 项精选"),
+            (true, 1) => crate::i18n::tr("已精选").to_string(),
+            (false, 1) => crate::i18n::tr("已取消精选").to_string(),
+            (true, n) => crate::tf!("已精选 {0} 项", n),
+            (false, n) => crate::tf!("已取消 {0} 项精选", n),
         });
         self.request_redraw();
     }
 
     fn copy_files(&mut self, paths: Vec<PathBuf>) {
         match crate::shell::copy_files(&paths) {
-            Ok(()) => self.toast(if paths.len() == 1 { "已复制文件，可在资源管理器或聊天软件里粘贴".into() } else { format!("已复制 {} 个文件", paths.len()) }),
+            Ok(()) => self.toast(if paths.len() == 1 { crate::i18n::tr("已复制文件，可在资源管理器或聊天软件里粘贴").into() } else { crate::tf!("已复制 {0} 个文件", paths.len()) }),
             Err(e) => self.toast(e),
         }
     }
@@ -1643,7 +1643,7 @@ impl App {
         // 松开鼠标被系统拖放循环收走了：补一个给界面
         self.inject_release = true;
         match r {
-            Ok(true) => self.toast(if paths.len() == 1 { "已拖出".into() } else { format!("已拖出 {} 个文件", paths.len()) }),
+            Ok(true) => self.toast(if paths.len() == 1 { crate::i18n::tr("已拖出").into() } else { crate::tf!("已拖出 {0} 个文件", paths.len()) }),
             Ok(false) => {}
             Err(e) => self.toast(e),
         }
@@ -1653,11 +1653,11 @@ impl App {
     fn enter_compare(&mut self, paths: Vec<PathBuf>) {
         let imgs: Vec<PathBuf> = paths.into_iter().filter(|p| !crate::video::is_video_path(p) && self.files.iter().any(|e| &e.path == p)).collect();
         if imgs.len() < 2 {
-            self.toast("先选 2~4 张图片（Ctrl+单击多选），再按 C 对比");
+            self.toast(crate::i18n::tr("先选 2~4 张图片（Ctrl+单击多选），再按 C 对比"));
             return;
         }
         if imgs.len() > 4 {
-            self.toast(format!("一次最多对比 4 张（已选 {} 张）", imgs.len()));
+            self.toast(crate::tf!("一次最多对比 4 张（已选 {0} 张）", imgs.len()));
             return;
         }
         self.compare = Some(crate::compare::Compare::new(imgs));
@@ -1795,7 +1795,7 @@ impl App {
         #[cfg(windows)]
         {
             let start = self.dir.clone();
-            let mut dlg = rfd::FileDialog::new().set_title(format!("选择归类目录 {}", slot + 1));
+            let mut dlg = rfd::FileDialog::new().set_title(crate::tf!("选择归类目录 {0}", slot + 1));
             if let Some(s) = start {
                 dlg = dlg.set_directory(s);
             }
@@ -1817,23 +1817,23 @@ impl App {
 
     fn undo(&mut self) {
         let Some(a) = self.ops.undo_last() else {
-            self.toast("没有可撤销的操作");
+            self.toast(crate::i18n::tr("没有可撤销的操作"));
             return;
         };
         match a {
             Action::Trashed { entry, index } => {
-                self.toast("已从回收站恢复");
+                self.toast(crate::i18n::tr("已从回收站恢复"));
                 self.pending_restore = vec![(entry, index)];
             }
             Action::Moved { entry, index, to } => {
-                self.toast("已撤销移动");
+                self.toast(crate::i18n::tr("已撤销移动"));
                 self.marks.rename(&to, &entry.path);
                 self.history.rename(&to, &entry.path);
                 self.pending_restore = vec![(entry, index)];
             }
-            Action::CopyFile { .. } => self.toast("已撤销复制"),
+            Action::CopyFile { .. } => self.toast(crate::i18n::tr("已撤销复制")),
             Action::Group(v) => {
-                self.toast(format!("已撤销 {} 项", v.len()));
+                self.toast(crate::tf!("已撤销 {0} 项", v.len()));
                 self.pending_restore = v
                     .into_iter()
                     .filter_map(|a| match a {
@@ -1849,7 +1849,7 @@ impl App {
             }
             Action::Renamed { from, to } => {
                 self.apply_rename(&to, &from);
-                self.toast("已撤销重命名");
+                self.toast(crate::i18n::tr("已撤销重命名"));
             }
         }
     }
@@ -1914,7 +1914,7 @@ impl App {
         let from = st.path.clone();
         let bad = name.is_empty() || name.contains(['\\', '/', ':', '*', '?', '"', '<', '>', '|']) || name.ends_with(['.', ' ']);
         if bad {
-            st.error = Some("文件名不能为空，也不能包含 \\ / : * ? \" < > |".into());
+            st.error = Some(crate::i18n::tr("文件名不能为空，也不能包含 \\ / : * ? \" < > |").into());
             return;
         }
         let Some(parent) = from.parent() else { return };
@@ -1925,14 +1925,14 @@ impl App {
         }
         let case_only = to.to_string_lossy().to_lowercase() == from.to_string_lossy().to_lowercase();
         if to.exists() && !case_only {
-            st.error = Some("已存在同名文件".into());
+            st.error = Some(crate::i18n::tr("已存在同名文件").into());
             return;
         }
         let was_playing = self.video.as_ref().is_some_and(|v| v.path == from);
         self.release_file(&from);
         if let Err(e) = std::fs::rename(&from, &to) {
             if let Some(st) = self.rename.as_mut() {
-                st.error = Some(format!("重命名失败：{e}"));
+                st.error = Some(crate::tf!("重命名失败：{0}", e));
             }
             if was_playing {
                 self.current = None;
@@ -1952,7 +1952,7 @@ impl App {
             }
         }
         self.ops.undo.push(Action::Renamed { from, to });
-        self.toast("已重命名 · Ctrl+Z 撤销");
+        self.toast(crate::i18n::tr("已重命名 · Ctrl+Z 撤销"));
     }
 
     /// 把列表、当前图、选中项里的 from 换成 to
@@ -1985,19 +1985,19 @@ impl App {
     fn copy_image(&mut self, path: PathBuf) {
         if crate::video::is_video_path(&path) {
             let Some(f) = self.video_frame.clone().filter(|_| self.current.as_ref() == Some(&path)) else {
-                self.toast("先打开视频，再复制当前画面");
+                self.toast(crate::i18n::tr("先打开视频，再复制当前画面"));
                 return;
             };
             let (tx, rx) = crossbeam_channel::bounded(1);
             let waker = self.waker.clone();
             std::thread::spawn(move || {
                 let r = arboard::Clipboard::new()
-                    .map_err(|e| format!("剪贴板不可用：{e}"))
+                    .map_err(|e| crate::tf!("剪贴板不可用：{0}", e))
                     .and_then(|mut cb| {
                         cb.set_image(arboard::ImageData { width: f.width as usize, height: f.height as usize, bytes: std::borrow::Cow::Borrowed(&f.pixels) })
-                            .map_err(|e| format!("复制失败：{e}"))
+                            .map_err(|e| crate::tf!("复制失败：{0}", e))
                     })
-                    .map(|_| "已复制当前画面".to_string());
+                    .map(|_| crate::i18n::tr("已复制当前画面").to_string());
                 let _ = tx.send(r);
                 waker.wake();
             });
@@ -2012,7 +2012,7 @@ impl App {
         let (tx, rx) = crossbeam_channel::bounded(1);
         let waker = self.waker.clone();
         if ready.is_none() {
-            self.toast("正在复制…");
+            self.toast(crate::i18n::tr("正在复制…"));
         }
         std::thread::spawn(move || {
             let r = (|| -> Result<String, String> {
@@ -2022,17 +2022,17 @@ impl App {
                 };
                 // 超过 1 亿像素的图复制 4096 预览，避免剪贴板几 GB
                 let (src, note) = match &img.preview {
-                    Some(p) if (img.full.width as u64 * img.full.height as u64) > 100_000_000 => (p, "（已缩小到 4096）"),
+                    Some(p) if (img.full.width as u64 * img.full.height as u64) > 100_000_000 => (p, crate::i18n::tr("（已缩小到 4096）")),
                     _ => (&img.full, ""),
                 };
-                let mut cb = arboard::Clipboard::new().map_err(|e| format!("剪贴板不可用：{e}"))?;
+                let mut cb = arboard::Clipboard::new().map_err(|e| crate::tf!("剪贴板不可用：{0}", e))?;
                 cb.set_image(arboard::ImageData {
                     width: src.width as usize,
                     height: src.height as usize,
                     bytes: std::borrow::Cow::Borrowed(&src.pixels),
                 })
-                .map_err(|e| format!("复制失败：{e}"))?;
-                Ok(format!("已复制图片{note}"))
+                .map_err(|e| crate::tf!("复制失败：{0}", e))?;
+                Ok(crate::tf!("已复制图片{0}", note))
             })();
             let _ = tx.send(r);
             waker.wake();
@@ -2042,20 +2042,20 @@ impl App {
 
     fn copy_text(&mut self, text: String) {
         match arboard::Clipboard::new().and_then(|mut c| c.set_text(text)) {
-            Ok(()) => self.toast("已复制路径"),
-            Err(e) => self.toast(format!("复制失败：{e}")),
+            Ok(()) => self.toast(crate::i18n::tr("已复制路径")),
+            Err(e) => self.toast(crate::tf!("复制失败：{0}", e)),
         }
     }
 
     fn add_favorite(&mut self, p: PathBuf) {
         let s = p.display().to_string();
         if self.cfg.favorites.iter().any(|f| f.eq_ignore_ascii_case(&s)) {
-            self.toast("已在收藏中");
+            self.toast(crate::i18n::tr("已在收藏中"));
             return;
         }
         self.cfg.favorites.push(s);
         self.cfg.save();
-        self.toast(format!("已收藏 {}", crate::browser::display_name(&p)));
+        self.toast(crate::tf!("已收藏 {0}", crate::browser::display_name(&p)));
     }
 
     fn do_menu(&mut self, a: MenuAction, path: PathBuf, idx: Option<usize>) {
@@ -2084,7 +2084,7 @@ impl App {
             }
             MenuAction::SetSlot(s) => {
                 if let Some(d) = self.pick_slot(s) {
-                    self.toast(format!("归类目录 {} → {}", s + 1, d.display()));
+                    self.toast(crate::tf!("归类目录 {0} → {1}", s + 1, d.display()));
                 }
             }
             MenuAction::ShotMarked | MenuAction::ShotClean => self.screenshot(matches!(a, MenuAction::ShotMarked)),
@@ -2116,13 +2116,13 @@ impl App {
                 if p.exists() {
                     self.open_path(p);
                 } else {
-                    self.toast("找不到了，可能已被移动或删除");
+                    self.toast(crate::i18n::tr("找不到了，可能已被移动或删除"));
                     self.browser.recent_gen = u64::MAX;
                 }
             }
             BAction::ClearHistory => {
                 self.history.clear();
-                self.toast("已清空历史记录");
+                self.toast(crate::i18n::tr("已清空历史记录"));
                 self.request_redraw();
             }
             BAction::OpenFile(i) => self.open_index(i),
@@ -2153,13 +2153,13 @@ impl App {
             BAction::Help => self.help_open = true,
             BAction::PickFolder => {
                 #[cfg(windows)]
-                if let Some(d) = rfd::FileDialog::new().set_title("打开文件夹").pick_folder() {
+                if let Some(d) = rfd::FileDialog::new().set_title(crate::i18n::tr("打开文件夹")).pick_folder() {
                     self.browse_to(d, true);
                 }
             }
             BAction::PickFile => {
                 #[cfg(windows)]
-                if let Some(f) = rfd::FileDialog::new().set_title("打开图片").add_filter("图片", scan::IMAGE_EXTS).pick_file() {
+                if let Some(f) = rfd::FileDialog::new().set_title(crate::i18n::tr("打开图片")).add_filter(crate::i18n::tr("图片"), scan::IMAGE_EXTS).pick_file() {
                     self.open_path(f);
                 }
             }
@@ -2199,12 +2199,12 @@ impl App {
         let (tx, rx) = crossbeam_channel::bounded(1);
         let waker = self.waker.clone();
         std::thread::spawn(move || {
-            let r = store.relocate(&target).map(|()| format!("缩略图缓存已移到 {}", target.display()));
+            let r = store.relocate(&target).map(|()| crate::tf!("缩略图缓存已移到 {0}", target.display()));
             let _ = tx.send(r);
             waker.wake();
         });
         self.clip_rx = Some(rx);
-        self.toast("正在移动缩略图缓存…");
+        self.toast(crate::i18n::tr("正在移动缩略图缓存…"));
     }
 
     fn on_settings(&mut self, o: crate::settings::SettingsOut) {
@@ -2232,20 +2232,20 @@ impl App {
             let store = self.thumbs.store.clone();
             std::thread::spawn(move || store.clear());
             self.browser.clear_thumbs();
-            self.toast("已清空缩略图缓存");
+            self.toast(crate::i18n::tr("已清空缩略图缓存"));
         }
         if let Some(dir) = o.move_cache {
             self.relocate_cache(dir);
         }
         #[cfg(windows)]
         if o.pick_cache_dir
-            && let Some(d) = rfd::FileDialog::new().set_title("选择缩略图缓存位置").pick_folder()
+            && let Some(d) = rfd::FileDialog::new().set_title(crate::i18n::tr("选择缩略图缓存位置")).pick_folder()
         {
             self.relocate_cache(Some(d));
         }
         #[cfg(windows)]
         if o.pick_backdrop
-            && let Some(f) = rfd::FileDialog::new().set_title("选择背景图片").add_filter("图片", &["jpg", "jpeg", "png", "webp", "bmp"]).pick_file()
+            && let Some(f) = rfd::FileDialog::new().set_title(crate::i18n::tr("选择背景图片")).add_filter(crate::i18n::tr("图片"), &["jpg", "jpeg", "png", "webp", "bmp"]).pick_file()
         {
             self.cfg.backdrop = f.display().to_string();
         }
@@ -2259,10 +2259,10 @@ impl App {
             let r = if on { crate::assoc::register() } else { crate::assoc::unregister() };
             match r {
                 Ok(()) if on => {
-                    self.toast("已登记，在系统设置里把 SwiftView 设为默认即可");
+                    self.toast(crate::i18n::tr("已登记，在系统设置里把 SwiftView 设为默认即可"));
                     crate::assoc::open_settings();
                 }
-                Ok(()) => self.toast("已取消登记"),
+                Ok(()) => self.toast(crate::i18n::tr("已取消登记")),
                 Err(e) => self.toast(e),
             }
         }
@@ -2271,35 +2271,43 @@ impl App {
         }
         if o.history_toggled {
             self.history.set_enabled(self.cfg.history);
-            self.toast(if self.cfg.history { "已开启历史记录" } else { "已关闭历史记录，并清空了已有记录" });
+            self.toast(if self.cfg.history { crate::i18n::tr("已开启历史记录") } else { crate::i18n::tr("已关闭历史记录，并清空了已有记录") });
         }
         if o.clear_history {
             self.history.clear();
-            self.toast("已清空历史记录");
+            self.toast(crate::i18n::tr("已清空历史记录"));
         }
         if o.clear_picks {
             self.marks.clear_picks();
-            self.toast("已清空精选");
+            self.toast(crate::i18n::tr("已清空精选"));
         }
         if o.clear_marks {
             self.marks.clear_markers();
-            self.toast("已清空视频标记记录");
+            self.toast(crate::i18n::tr("已清空视频标记记录"));
         }
         #[cfg(windows)]
         if o.pick_shot_dir
-            && let Some(d) = rfd::FileDialog::new().set_title("选择截图保存位置").pick_folder()
+            && let Some(d) = rfd::FileDialog::new().set_title(crate::i18n::tr("选择截图保存位置")).pick_folder()
         {
             self.cfg.shot_dir = d.display().to_string();
         }
         #[cfg(windows)]
         if o.pick_ffmpeg
-            && let Some(f) = rfd::FileDialog::new().set_title("选择 ffmpeg.exe").add_filter("ffmpeg", &["exe"]).pick_file()
+            && let Some(f) = rfd::FileDialog::new().set_title(crate::i18n::tr("选择 ffmpeg.exe")).add_filter("ffmpeg", &["exe"]).pick_file()
         {
             self.cfg.ffmpeg_path = f.display().to_string();
         }
         if o.clear_sorts {
             self.sorts.clear();
-            self.toast("已清空文件夹排序记忆");
+            self.toast(crate::i18n::tr("已清空文件夹排序记忆"));
+        }
+        if o.lang_changed {
+            crate::i18n::set(crate::i18n::Lang::resolve(&self.cfg.lang));
+            // 日文用日文字体显示汉字；字体后台重新加载，期间沿用旧字体
+            self.font_rx = Some(crate::fonts::load_async());
+            self.browser.lang_changed();
+            self.meta = None;
+            self.meta_rx = None;
         }
         if o.close {
             self.settings_open = false;
@@ -2324,7 +2332,7 @@ impl App {
             self.stale_shown = true;
             self.refocus_loader();
             if let Some(n) = self.color.display_name() {
-                self.toast(format!("显示器色彩配置：{n}"));
+                self.toast(crate::tf!("显示器色彩配置：{0}", n));
             }
         }
     }
@@ -2342,7 +2350,7 @@ impl App {
         self.stale_shown = self.shown.is_some();
         self.meta = None;
         self.refocus_loader();
-        self.toast(if on { "色彩管理：开" } else { "色彩管理：关" });
+        self.toast(if on { crate::i18n::tr("色彩管理：开") } else { crate::i18n::tr("色彩管理：关") });
     }
 
     // ───────────────────────── 动图 ─────────────────────────
@@ -2392,7 +2400,7 @@ impl App {
         loop {
             i += step;
             if i < 0 || i >= n {
-                self.toast(if i < 0 { "已经是第一张" } else { "已经是最后一张" });
+                self.toast(if i < 0 { crate::i18n::tr("已经是第一张") } else { crate::i18n::tr("已经是最后一张") });
                 return;
             }
             if self.browser.passes(&self.files[i as usize], &self.marks) {
@@ -2494,17 +2502,12 @@ impl App {
         }
         self.scanning = false;
         if let Some(e) = &res.error {
-            self.toast(format!("无法读取文件夹：{e}"));
+            self.toast(crate::tf!("无法读取文件夹：{0}", e));
         }
         self.files = res.entries;
         self.dirs = res.dirs;
         self.files_gen += 1;
-        self.perf_scan = Some(format!(
-            "{} 张 · 枚举 {:.1} ms · 排序 {:.1} ms",
-            self.files.len(),
-            res.enum_time.as_secs_f64() * 1000.0,
-            res.sort_time.as_secs_f64() * 1000.0
-        ));
+        self.perf_scan = Some(crate::tf!("{0} 张 · 枚举 {1:.1} ms · 排序 {2:.1} ms", self.files.len(), res.enum_time.as_secs_f64() * 1000.0, res.sort_time.as_secs_f64() * 1000.0));
         match &self.current {
             Some(cur) => {
                 let name = cur.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
@@ -2573,12 +2576,7 @@ impl App {
                     .as_ref()
                     .map(|f| AnimState { frame: 0, next: Instant::now() + Duration::from_millis(f[0].1 as u64) });
                 if self.perf_frame.is_none() && !img.provisional && self.started.elapsed() < Duration::from_secs(8) {
-                    self.perf_frame = Some(format!(
-                        "首帧 {:.0} ms（解码 {:.0} ms · 上传 {:.0} ms）",
-                        self.started.elapsed().as_secs_f64() * 1000.0,
-                        img.decode_ms,
-                        upload_ms
-                    ));
+                    self.perf_frame = Some(crate::tf!("首帧 {0:.0} ms（解码 {1:.0} ms · 上传 {2:.0} ms）", self.started.elapsed().as_secs_f64() * 1000.0, img.decode_ms, upload_ms));
                     self.update_perf_toast();
                 }
                 self.shown = Some(img);
@@ -2638,7 +2636,7 @@ impl App {
         self.hold = None;
         self.reset_fit();
         let deg = [0, 90, 180, 270][rot as usize % 4];
-        self.toast(if deg == 0 { "已转回原方向".to_string() } else { format!("已旋转 {deg}°（仅查看，不改文件）") });
+        self.toast(if deg == 0 { crate::i18n::tr("已转回原方向").to_string() } else { crate::tf!("已旋转 {0}°（仅查看，不改文件）", deg) });
     }
 
     fn full_win(&self) -> V2 {
@@ -2766,7 +2764,7 @@ impl App {
             Ok(g) => g,
             Err(e) => {
                 log::error!("{e}");
-                crate::crash::fatal(&format!("GPU 初始化失败：{e}"));
+                crate::crash::fatal(&crate::tf!("GPU 初始化失败：{0}", e));
                 el.exit();
                 return;
             }
@@ -2875,7 +2873,7 @@ impl App {
             }
             if let Some(img) = self.shown.as_ref().filter(|_| shown_matches) {
                 v.push(format!("{} × {}", img.width(), img.height()));
-                v.push(img.format.to_string());
+                v.push(crate::i18n::tr(img.format).to_string());
             }
             v.join("  ·  ")
         };
@@ -2982,6 +2980,11 @@ impl App {
             _ => crate::keymap::B,
         };
         let modal = self.settings_open || self.help_open || self.rename.is_some();
+        if self.settings_open || self.help_open {
+            // 对话框打开时收起看图信息条，免得压在对话框上
+            overlay.hud = None;
+            overlay.zoom_badge = None;
+        }
         let listing = Listing {
             dir: self.dir.as_deref(),
             files: &self.files,
@@ -3268,19 +3271,13 @@ impl App {
         let shown_matches = self.is_current_shown();
         let counter = match (self.index, self.files.len()) {
             (Some(i), n) => format!("{}/{}", i + 1, n),
-            (None, _) if self.scanning => "扫描中…".into(),
+            (None, _) if self.scanning => crate::i18n::tr("扫描中…").into(),
             (None, n) if n > 0 => format!("?/{n}"),
             _ => String::new(),
         };
         let status = if self.debug_visible {
             let img = self.shown.as_ref();
-            Some(format!(
-                "{} · 解码 {:.0} ms · 内存缓存 {} · 显存分块 {}",
-                img.map_or("-", |i| i.format),
-                img.map_or(0.0, |i| i.decode_ms),
-                crate::util::format_size(self.loader.cached_bytes() as u64),
-                self.gfx.as_ref().map_or(0, |g| g.images.resident_tiles()),
-            ))
+            Some(crate::tf!("{0} · 解码 {1:.0} ms · 内存缓存 {2} · 显存分块 {3}", img.map_or("-", |i| i.format), img.map_or(0.0, |i| i.decode_ms), crate::util::format_size(self.loader.cached_bytes() as u64), self.gfx.as_ref().map_or(0, |g| g.images.resident_tiles())))
         } else {
             None
         };
@@ -3605,7 +3602,7 @@ impl App {
                 let slot = code as usize - KeyCode::Digit1 as usize;
                 if ctrl {
                     if let Some(d) = self.pick_slot(slot) {
-                        self.toast(format!("归类目录 {} → {}", slot + 1, d.display()));
+                        self.toast(crate::tf!("归类目录 {0} → {1}", slot + 1, d.display()));
                     }
                 } else if let Some(i) = self.index {
                     self.file_to_slot(i, slot, self.mods.shift_key());
@@ -3631,7 +3628,7 @@ impl App {
             el.exit();
         } else {
             self.exit_armed = Some(Instant::now());
-            self.toast("再按一次 Esc 退出");
+            self.toast(crate::i18n::tr("再按一次 Esc 退出"));
         }
     }
 

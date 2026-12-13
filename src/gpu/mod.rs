@@ -77,7 +77,7 @@ impl Gpu {
                 .find(|f| matches!(f, wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Rgba8Unorm))
                 .unwrap_or(caps.formats[0]);
             let Some(mut config) = surface.get_default_config(&adapter, size.width.max(1), size.height.max(1)) else {
-                last_err = "surface 不被该 GPU 支持".into();
+                last_err = crate::i18n::tr("surface 不被该 GPU 支持").into();
                 continue;
             };
             config.format = format;
@@ -87,7 +87,7 @@ impl Gpu {
             surface.configure(&device, &config);
             return Ok(Self { surface, adapter, device, queue, config });
         }
-        Err(format!("无法初始化 GPU: {last_err}"))
+        Err(crate::tf!("无法初始化 GPU: {0}", last_err))
     }
 
     pub fn resize(&mut self, w: u32, h: u32) {

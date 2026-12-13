@@ -46,7 +46,7 @@ pub struct ShotJob {
 /// 后台线程里调用：画叠加层（如需要）并写盘，返回输出路径
 pub fn save(job: &ShotJob, mut img: Rgba) -> Result<PathBuf, String> {
     let dir = out_dir(&job.video, &job.opts);
-    std::fs::create_dir_all(&dir).map_err(|e| format!("无法创建截图文件夹 {}：{e}", dir.display()))?;
+    std::fs::create_dir_all(&dir).map_err(|e| crate::tf!("无法创建截图文件夹 {0}：{1}", dir.display(), e))?;
     let stem = job.video.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| "video".into());
     let ext = if job.opts.jpg { "jpg" } else { "png" };
     let tag = if job.marked { "_marked" } else { "" };
@@ -73,14 +73,14 @@ pub fn save(job: &ShotJob, mut img: Rgba) -> Result<PathBuf, String> {
         image::save_buffer_with_format(&out, &img.pixels, img.width, img.height, image::ExtendedColorType::Rgba8, image::ImageFormat::Png)
             .map_err(|e| e.to_string())
     };
-    r.map(|_| out.clone()).map_err(|e| format!("截图保存失败：{e}（{}）", out.display()))
+    r.map(|_| out.clone()).map_err(|e| crate::tf!("截图保存失败：{0}（{1}）", e, out.display()))
 }
 
 // ───────────────────────── 时间轴叠加层 ─────────────────────────
 
 fn font_bytes() -> Option<&'static [u8]> {
     static F: OnceLock<Option<Vec<u8>>> = OnceLock::new();
-    F.get_or_init(|| crate::fonts::candidates().iter().find_map(|p| std::fs::read(p).ok())).as_deref()
+    F.get_or_init(|| crate::fonts::candidates(crate::i18n::Lang::Zh).into_iter().flatten().find_map(|p| std::fs::read(p).ok())).as_deref()
 }
 
 const RED: [u8; 3] = [0xFF, 0x3B, 0x30];
@@ -281,7 +281,7 @@ pub fn export_csv(video: &Path, markers: &[f64], fps: f64) -> Result<PathBuf, St
             (t * fps).floor() as u64
         ));
     }
-    std::fs::write(&out, s).map_err(|e| format!("导出失败：{e}（{}）", out.display()))?;
+    std::fs::write(&out, s).map_err(|e| crate::tf!("导出失败：{0}（{1}）", e, out.display()))?;
     Ok(out)
 }
 

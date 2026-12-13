@@ -30,12 +30,12 @@ pub fn init_logging() {
 
     std::panic::set_hook(Box::new(move |info| {
         let bt = std::backtrace::Backtrace::force_capture();
-        let msg = format!("SwiftView 崩溃：{info}\n\n{bt}");
+        let msg = crate::tf!("SwiftView 崩溃：{0}\n\n{1}", info, bt);
         log::error!("{msg}");
         if let Ok(mut f) = std::fs::OpenOptions::new().append(true).open(&path) {
             let _ = writeln!(f, "{msg}");
         }
-        fatal(&format!("{info}\n\n详细日志：{}", path.display()));
+        fatal(&crate::tf!("{0}\n\n详细日志：{1}", info, path.display()));
     }));
 }
 

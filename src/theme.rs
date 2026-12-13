@@ -37,19 +37,19 @@ impl ThemeId {
 
     pub fn name(self) -> &'static str {
         match self {
-            ThemeId::Light => "普通",
-            ThemeId::Dark => "暗黑护眼",
-            ThemeId::Studio => "专业剪辑",
-            ThemeId::Custom => "自定义",
+            ThemeId::Light => crate::i18n::tr("普通"),
+            ThemeId::Dark => crate::i18n::tr("暗黑护眼"),
+            ThemeId::Studio => crate::i18n::tr("专业剪辑"),
+            ThemeId::Custom => crate::i18n::tr("自定义"),
         }
     }
 
     pub fn blurb(self) -> &'static str {
         match self {
-            ThemeId::Light => "明亮干净，白天用",
-            ThemeId::Dark => "低对比暖灰，久看不累",
-            ThemeId::Studio => "中性石墨 + 琥珀色，剪辑软件质感",
-            ThemeId::Custom => "自己的背景图和配色",
+            ThemeId::Light => crate::i18n::tr("明亮干净，白天用"),
+            ThemeId::Dark => crate::i18n::tr("低对比暖灰，久看不累"),
+            ThemeId::Studio => crate::i18n::tr("中性石墨 + 琥珀色，剪辑软件质感"),
+            ThemeId::Custom => crate::i18n::tr("自己的背景图和配色"),
         }
     }
 }

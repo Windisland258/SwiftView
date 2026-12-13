@@ -55,60 +55,60 @@ pub fn file_menu(ui: &mut Ui, c: &MenuCtx) -> Option<MenuAction> {
     ui.spacing_mut().item_spacing.y = 0.0;
     let mut out = None;
     if c.is_dir {
-        if item(ui, "打开文件夹", "Enter") {
+        if item(ui, crate::i18n::tr("打开文件夹"), "Enter") {
             out = Some(MenuAction::Open);
         }
-        if item(ui, "在资源管理器中显示", "") {
+        if item(ui, crate::i18n::tr("在资源管理器中显示"), "") {
             out = Some(MenuAction::Reveal);
         }
-        if item(ui, "复制路径", "") {
+        if item(ui, crate::i18n::tr("复制路径"), "") {
             out = Some(MenuAction::CopyPath);
         }
-        if item(ui, "加入收藏", "") {
+        if item(ui, crate::i18n::tr("加入收藏"), "") {
             out = Some(MenuAction::AddFavorite);
         }
         return out;
     }
-    if !c.in_viewer && item(ui, "打开", "Enter") {
+    if !c.in_viewer && item(ui, crate::i18n::tr("打开"), "Enter") {
         out = Some(MenuAction::Open);
     }
     use crate::keymap::Act;
     let k = |a: Act| c.keymap.hint(a);
     if c.is_video {
         if c.in_viewer {
-            if item(ui, "截图（带时间轴）", &k(Act::ShotMarked)) {
+            if item(ui, crate::i18n::tr("截图（带时间轴）"), &k(Act::ShotMarked)) {
                 out = Some(MenuAction::ShotMarked);
             }
-            if item(ui, "纯净截图", &k(Act::ShotClean)) {
+            if item(ui, crate::i18n::tr("纯净截图"), &k(Act::ShotClean)) {
                 out = Some(MenuAction::ShotClean);
             }
         }
-        if item(ui, "导出标记 CSV", &k(Act::MarkCsv)) {
+        if item(ui, crate::i18n::tr("导出标记 CSV"), &k(Act::MarkCsv)) {
             out = Some(MenuAction::ExportMarkers);
         }
         ui.separator();
     }
-    if item(ui, if c.picked { "取消精选" } else { "精选" }, &k(Act::Pick)) {
+    if item(ui, if c.picked { crate::i18n::tr("取消精选") } else { crate::i18n::tr("精选§动作") }, &k(Act::Pick)) {
         out = Some(MenuAction::Pick);
     }
     ui.separator();
-    if item(ui, if c.is_video { "复制当前画面" } else { "复制图片" }, &k(Act::Copy)) {
+    if item(ui, if c.is_video { crate::i18n::tr("复制当前画面") } else { crate::i18n::tr("复制图片") }, &k(Act::Copy)) {
         out = Some(MenuAction::CopyImage);
     }
-    if cfg!(windows) && item(ui, "复制文件", "") {
+    if cfg!(windows) && item(ui, crate::i18n::tr("复制文件"), "") {
         out = Some(MenuAction::CopyFiles);
     }
-    if item(ui, "复制文件路径", "") {
+    if item(ui, crate::i18n::tr("复制文件路径"), "") {
         out = Some(MenuAction::CopyPath);
     }
-    if item(ui, "在资源管理器中显示", "") {
+    if item(ui, crate::i18n::tr("在资源管理器中显示"), "") {
         out = Some(MenuAction::Reveal);
     }
     ui.separator();
-    if item(ui, "重命名", &k(Act::Rename)) {
+    if item(ui, crate::i18n::tr("重命名"), &k(Act::Rename)) {
         out = Some(MenuAction::Rename);
     }
-    for (label, copy) in [("移动到", false), ("复制到", true)] {
+    for (label, copy) in [(crate::i18n::tr("移动到"), false), (crate::i18n::tr("复制到"), true)] {
         let w = 220.0;
         let b = Button::new(RichText::new(label).font(font(13.0)))
             .right_text(egui::containers::menu::SubMenuButton::arrow_atom(Some(t::text3())))
@@ -120,14 +120,14 @@ pub fn file_menu(ui: &mut Ui, c: &MenuCtx) -> Option<MenuAction> {
             }
         });
     }
-    if item(ui, "删除到回收站", &k(Act::Delete)) {
+    if item(ui, crate::i18n::tr("删除到回收站"), &k(Act::Delete)) {
         out = Some(MenuAction::Delete);
     }
     ui.separator();
-    if c.in_viewer && item(ui, "浏览文件夹", &k(Act::ToBrowser)) {
+    if c.in_viewer && item(ui, crate::i18n::tr("浏览文件夹"), &k(Act::ToBrowser)) {
         out = Some(MenuAction::Browse);
     }
-    if item(ui, "设置…", &k(Act::Settings)) {
+    if item(ui, crate::i18n::tr("设置…§菜单"), &k(Act::Settings)) {
         out = Some(MenuAction::Settings);
     }
     out
@@ -143,20 +143,20 @@ pub fn batch_menu(ui: &mut Ui, c: &MenuCtx, n: usize, can_compare: bool, all_pic
     ui.add_space(2.0);
     ui.horizontal(|ui| {
         ui.add_space(8.0);
-        ui.label(RichText::new(format!("已选 {n} 项")).font(font(12.0)).color(t::text3()));
+        ui.label(RichText::new(crate::tf!("已选 {0} 项", n)).font(font(12.0)).color(t::text3()));
     });
     ui.add_space(4.0);
-    if can_compare && item(ui, &format!("对比这 {n} 张"), &k(Act::Compare)) {
+    if can_compare && item(ui, &crate::tf!("对比这 {0} 张", n), &k(Act::Compare)) {
         out = Some(MenuAction::Compare);
     }
-    if item(ui, if all_picked { "取消精选" } else { "全部精选" }, &k(Act::Pick)) {
+    if item(ui, if all_picked { crate::i18n::tr("取消精选") } else { crate::i18n::tr("全部精选") }, &k(Act::Pick)) {
         out = Some(MenuAction::Pick);
     }
-    if cfg!(windows) && item(ui, "复制文件", &k(Act::Copy)) {
+    if cfg!(windows) && item(ui, crate::i18n::tr("复制文件"), &k(Act::Copy)) {
         out = Some(MenuAction::CopyFiles);
     }
     ui.separator();
-    for (label, copy) in [("移动到", false), ("复制到", true)] {
+    for (label, copy) in [(crate::i18n::tr("移动到"), false), (crate::i18n::tr("复制到"), true)] {
         let b = Button::new(RichText::new(label).font(font(13.0)))
             .right_text(egui::containers::menu::SubMenuButton::arrow_atom(Some(t::text3())))
             .frame_when_inactive(false)
@@ -167,7 +167,7 @@ pub fn batch_menu(ui: &mut Ui, c: &MenuCtx, n: usize, can_compare: bool, all_pic
             }
         });
     }
-    if item(ui, &format!("删除 {n} 项到回收站"), &k(Act::Delete)) {
+    if item(ui, &crate::tf!("删除 {0} 项到回收站", n), &k(Act::Delete)) {
         out = Some(MenuAction::Delete);
     }
     out
@@ -185,7 +185,7 @@ fn slot_list(ui: &mut Ui, c: &MenuCtx, copy: bool) -> Option<MenuAction> {
                 }
             }
             None => {
-                if item(ui, &format!("设置归类目录 {}…", i + 1), &format!("Ctrl+{}", i + 1)) {
+                if item(ui, &crate::tf!("设置归类目录 {0}…", i + 1), &format!("Ctrl+{}", i + 1)) {
                     out = Some(MenuAction::SetSlot(i));
                 }
             }
@@ -215,7 +215,7 @@ pub fn rename_dialog(ctx: &egui::Context, st: &mut RenameState) -> RenameOut {
         .frame(egui::Frame::new().fill(t::dialog()).stroke(t::hairline()).corner_radius(t::r_md()).inner_margin(20))
         .show(ctx, |ui| {
             ui.set_width(420.0);
-            ui.label(RichText::new("重命名").font(font(15.0)).strong());
+            ui.label(RichText::new(crate::i18n::tr("重命名")).font(font(15.0)).strong());
             ui.add_space(12.0);
             let te = egui::TextEdit::singleline(&mut st.text)
                 .font(font(14.0))
@@ -238,11 +238,11 @@ pub fn rename_dialog(ctx: &egui::Context, st: &mut RenameState) -> RenameOut {
             ui.add_space(16.0);
             ui.horizontal(|ui| {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let ok = ui.add(Button::new(RichText::new("确定").font(font(13.0)).color(t::on_accent())).fill(t::accent()).min_size(egui::vec2(72.0, 30.0)));
+                    let ok = ui.add(Button::new(RichText::new(crate::i18n::tr("确定")).font(font(13.0)).color(t::on_accent())).fill(t::accent()).min_size(egui::vec2(72.0, 30.0)));
                     if ok.clicked() {
                         out = RenameOut::Commit(st.text.trim().to_string());
                     }
-                    if ui.add(Button::new(RichText::new("取消").font(font(13.0))).min_size(egui::vec2(72.0, 30.0))).clicked() {
+                    if ui.add(Button::new(RichText::new(crate::i18n::tr("取消")).font(font(13.0))).min_size(egui::vec2(72.0, 30.0))).clicked() {
                         out = RenameOut::Cancel;
                     }
                 });

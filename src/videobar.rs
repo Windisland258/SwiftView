@@ -119,7 +119,7 @@ pub fn show(ctx: &egui::Context, st: &Status, alpha: f32, right_inset: f32, prev
             loop_icon(&p, lr.center(), if st.looping { a(t::accent()) } else { a(t::text3()) });
             out.loop_toggle = r.clicked();
             out.engaged |= r.hovered();
-            r.on_hover_text(if st.looping { "循环播放：开 (L)" } else { "循环播放：关 (L)" });
+            r.on_hover_text(if st.looping { crate::i18n::tr("循环播放：开 (L)") } else { crate::i18n::tr("循环播放：关 (L)") });
 
             if (st.rate - 1.0).abs() > 0.01 {
                 let g = p.layout_no_wrap(format!("{:.2}×", st.rate).replace(".00×", "×").replace("0×", "×"), font(11.5), a(t::accent()));
@@ -130,7 +130,7 @@ pub fn show(ctx: &egui::Context, st: &Status, alpha: f32, right_inset: f32, prev
                 p.galley(pr.center() - g.size() / 2.0, g, t::accent());
                 out.rate_reset = r.clicked();
                 out.engaged |= r.hovered();
-                r.on_hover_text("恢复原速 (Z)");
+                r.on_hover_text(crate::i18n::tr("恢复原速 (Z)"));
             }
 
             // ── 时间 + 进度条 ──

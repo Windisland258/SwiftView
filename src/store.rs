@@ -107,7 +107,7 @@ impl ThumbStore {
 
     /// 把缓存数据库搬到新目录（同盘重命名，跨盘复制后删除旧文件），然后在新位置重新打开
     pub fn relocate(&self, new_dir: &Path) -> Result<(), String> {
-        std::fs::create_dir_all(new_dir).map_err(|e| format!("无法创建目录：{e}"))?;
+        std::fs::create_dir_all(new_dir).map_err(|e| crate::tf!("无法创建目录：{0}", e))?;
         let new_path = new_dir.join("thumbs.redb");
         self.wait_ready();
         let mut db = self.db.write();
@@ -128,8 +128,8 @@ impl ThumbStore {
         *path = new_path;
         match (moved, db.is_some()) {
             (Ok(()), true) => Ok(()),
-            (Err(e), true) => Err(format!("旧缓存没能搬过去（{e}），新位置从空开始")),
-            (_, false) => Err("新位置无法写入缓存".into()),
+            (Err(e), true) => Err(crate::tf!("旧缓存没能搬过去（{0}），新位置从空开始", e)),
+            (_, false) => Err(crate::i18n::tr("新位置无法写入缓存").into()),
         }
     }
 

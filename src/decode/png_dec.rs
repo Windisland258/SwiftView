@@ -7,11 +7,11 @@ pub fn decode(data: &[u8]) -> Result<(Rgba, Option<Vec<u8>>), String> {
     // 调色板展开 + 16bit 降到 8bit
     dec.set_transformations(Transformations::normalize_to_color8());
     dec.ignore_checksums(true);
-    let mut reader = dec.read_info().map_err(|e| format!("PNG 头解析失败: {e}"))?;
+    let mut reader = dec.read_info().map_err(|e| crate::tf!("PNG 头解析失败: {0}", e))?;
     let icc = reader.info().icc_profile.as_ref().map(|c| c.to_vec());
-    let size = reader.output_buffer_size().ok_or("PNG 尺寸溢出")?;
+    let size = reader.output_buffer_size().ok_or(crate::i18n::tr("PNG 尺寸溢出"))?;
     let mut buf = vec![0u8; size];
-    let info = reader.next_frame(&mut buf).map_err(|e| format!("PNG 解码失败: {e}"))?;
+    let info = reader.next_frame(&mut buf).map_err(|e| crate::tf!("PNG 解码失败: {0}", e))?;
     debug_assert_eq!(info.bit_depth, BitDepth::Eight);
     let (w, h) = (info.width, info.height);
     buf.truncate(info.buffer_size());
@@ -28,7 +28,7 @@ pub fn decode(data: &[u8]) -> Result<(Rgba, Option<Vec<u8>>), String> {
         ColorType::GrayscaleAlpha => expand(&buf, px, 2, |s, d| {
             d.copy_from_slice(&[s[0], s[0], s[0], s[1]]);
         }),
-        ColorType::Indexed => return Err("PNG 调色板未展开".into()),
+        ColorType::Indexed => return Err(crate::i18n::tr("PNG 调色板未展开").into()),
     };
     Ok((Rgba { width: w, height: h, pixels }, icc))
 }

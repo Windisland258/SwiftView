@@ -96,8 +96,9 @@ fn table() -> &'static Table {
     static T: OnceLock<Table> = OnceLock::new();
     T.get_or_init(|| {
         let mut m = HashMap::new();
-        for line in include_str!("i18n/strings.tsv").lines() {
-            if line.is_empty() || line.starts_with('#') {
+        // 第一行是表头
+        for line in include_str!("i18n/strings.tsv").lines().skip(1) {
+            if line.is_empty() {
                 continue;
             }
             let mut it = line.split('\t');
@@ -114,15 +115,17 @@ fn unescape(s: &'static str) -> &'static str {
 }
 
 /// 翻译一段界面文字。中文或查不到时原样返回。
+/// 同一个中文词在不同地方意思不同时，用 `词§场景` 区分（中文显示时去掉 `§` 及后面的部分）。
 pub fn tr(s: &str) -> &str {
+    let base = || s.split_once('§').map_or(s, |(a, _)| a);
     let i = match lang() {
-        Lang::Zh => return s,
+        Lang::Zh => return base(),
         Lang::Ja => 0,
         Lang::En => 1,
     };
     match table().get(s) {
         Some(v) if !v[i].is_empty() => v[i],
-        _ => s,
+        _ => base(),
     }
 }
 
@@ -207,6 +210,12 @@ mod tests {
         assert_eq!(fill("{{x}} {0}", &[&5]), "{x} 5");
         assert_eq!(fill("{} 和 {}", &[&"a", &"b"]), "a 和 b");
         assert_eq!(fill("{0:>3}", &[&7]), "  7");
+    }
+    #[test]
+    fn context_marker_is_hidden_in_chinese() {
+        set(Lang::Zh);
+        assert_eq!(tr("精选§动作"), "精选");
+        assert_eq!(tr("普通文字"), "普通文字");
     }
     #[test]
     fn table_parses_and_covers_tabs() {

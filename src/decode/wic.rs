@@ -12,12 +12,12 @@ pub fn decode(data: &[u8]) -> Result<Rgba, String> {
     unsafe {
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
         let f: IWICImagingFactory =
-            CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER).map_err(|e| format!("WIC 不可用：{e}"))?;
+            CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER).map_err(|e| crate::tf!("WIC 不可用：{0}", e))?;
         let stream = f.CreateStream().map_err(|e| e.to_string())?;
         stream.InitializeFromMemory(data).map_err(|e| e.to_string())?;
         let dec = f
             .CreateDecoderFromStream(&stream, std::ptr::null(), WICDecodeMetadataCacheOnDemand)
-            .map_err(|_| "系统没有可用的解码器（HEIC 需在 Microsoft Store 安装“HEIF 图像扩展”）".to_string())?;
+            .map_err(|_| crate::i18n::tr("系统没有可用的解码器（HEIC 需在 Microsoft Store 安装“HEIF 图像扩展”）").to_string())?;
         let frame = dec.GetFrame(0).map_err(|e| e.to_string())?;
         let conv = WICConvertBitmapSource(&GUID_WICPixelFormat32bppRGBA, &frame).map_err(|e| e.to_string())?;
         let (mut w, mut h) = (0u32, 0u32);

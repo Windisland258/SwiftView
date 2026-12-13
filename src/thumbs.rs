@@ -443,7 +443,7 @@ fn generate(s: &Shared, path: &Path, warm: bool) -> Option<Rgba> {
             "缩略图慢：{} ({:.1} MB {dims}{}, {how}) 排队 {:.0} ms · 读取 {:.0} ms · 解码 {:.0} ms",
             path.file_name().map(|n| n.to_string_lossy()).unwrap_or_default(),
             data.len() as f32 / 1_048_576.0,
-            if progressive { " 渐进式" } else { "" },
+            if progressive { crate::i18n::tr(" 渐进式") } else { "" },
             wait.as_secs_f32() * 1000.0,
             t_read.as_secs_f32() * 1000.0,
             ms - t_read.as_secs_f32() * 1000.0

@@ -163,7 +163,7 @@ fn perform_group(v: &[Action]) -> (Vec<Action>, Option<String>) {
         let paths: Vec<&Path> = trashed.iter().filter_map(|a| if let Action::Trashed { entry, .. } = a { Some(entry.path.as_path()) } else { None }).collect();
         // 一次交给系统，比逐个进回收站快得多
         if let Err(e) = trash::delete_all(&paths) {
-            err = Some(format!("移入回收站失败：{e}"));
+            err = Some(crate::tf!("移入回收站失败：{0}", e));
             failed.extend(trashed.iter().filter(|a| matches!(a, Action::Trashed { entry, .. } if entry.path.exists())).map(|a| (*a).clone()));
         }
     }
@@ -178,7 +178,7 @@ fn perform_group(v: &[Action]) -> (Vec<Action>, Option<String>) {
 
 fn perform(a: &Action) -> Result<(), String> {
     match a {
-        Action::Trashed { entry, .. } => trash::delete(&entry.path).map_err(|e| format!("移入回收站失败：{e}")),
+        Action::Trashed { entry, .. } => trash::delete(&entry.path).map_err(|e| crate::tf!("移入回收站失败：{0}", e)),
         Action::Moved { entry, to, .. } => move_file(&entry.path, to),
         Action::CopyFile { from, to } => copy_file(from, to),
         Action::Renamed { .. } => Ok(()), // 已在 UI 线程同步完成
@@ -190,33 +190,33 @@ fn revert(a: &Action) -> Result<(), String> {
     match a {
         Action::Trashed { entry, .. } => restore_from_trash(&entry.path),
         Action::Moved { entry, to, .. } => move_file(to, &entry.path),
-        Action::CopyFile { to, .. } => std::fs::remove_file(to).map_err(|e| format!("删除副本失败：{e}")),
+        Action::CopyFile { to, .. } => std::fs::remove_file(to).map_err(|e| crate::tf!("删除副本失败：{0}", e)),
         Action::Renamed { from, to } => {
             if from.exists() {
-                return Err(format!("无法撤销重命名：{} 已存在", from.display()));
+                return Err(crate::tf!("无法撤销重命名：{0} 已存在", from.display()));
             }
-            std::fs::rename(to, from).map_err(|e| format!("撤销重命名失败：{e}"))
+            std::fs::rename(to, from).map_err(|e| crate::tf!("撤销重命名失败：{0}", e))
         }
         Action::Group(v) => v.iter().map(revert).find_map(Result::err).map_or(Ok(()), Err),
     }
 }
 
 pub fn copy_file(from: &Path, to: &Path) -> Result<(), String> {
-    std::fs::copy(from, to).map(|_| ()).map_err(|e| format!("复制失败：{e}"))
+    std::fs::copy(from, to).map(|_| ()).map_err(|e| crate::tf!("复制失败：{0}", e))
 }
 
 fn move_file(from: &Path, to: &Path) -> Result<(), String> {
     if to.exists() {
-        return Err(format!("目标已存在：{}", to.display()));
+        return Err(crate::tf!("目标已存在：{0}", to.display()));
     }
     match std::fs::rename(from, to) {
         Ok(()) => Ok(()),
         Err(_) => {
             // 跨盘：复制后删除源文件
-            std::fs::copy(from, to).map_err(|e| format!("移动失败：{e}"))?;
+            std::fs::copy(from, to).map_err(|e| crate::tf!("移动失败：{0}", e))?;
             std::fs::remove_file(from).map_err(|e| {
                 let _ = std::fs::remove_file(to);
-                format!("移动失败：{e}")
+                crate::tf!("移动失败：{0}", e)
             })
         }
     }
@@ -224,19 +224,19 @@ fn move_file(from: &Path, to: &Path) -> Result<(), String> {
 
 #[cfg(any(windows, all(unix, not(target_os = "macos"))))]
 fn restore_from_trash(orig: &Path) -> Result<(), String> {
-    let items = trash::os_limited::list().map_err(|e| format!("读取回收站失败：{e}"))?;
+    let items = trash::os_limited::list().map_err(|e| crate::tf!("读取回收站失败：{0}", e))?;
     let item = items
         .into_iter()
         .filter(|i| i.original_path() == orig)
         .max_by_key(|i| i.time_deleted)
-        .ok_or_else(|| "回收站里找不到这个文件".to_string())?;
-    trash::os_limited::restore_all([item]).map_err(|e| format!("从回收站恢复失败：{e}"))
+        .ok_or_else(|| crate::i18n::tr("回收站里找不到这个文件").to_string())?;
+    trash::os_limited::restore_all([item]).map_err(|e| crate::tf!("从回收站恢复失败：{0}", e))
 }
 
 /// 一次列出回收站，恢复一组文件
 #[cfg(any(windows, all(unix, not(target_os = "macos"))))]
 fn restore_many(origs: &[&Path]) -> Result<(), String> {
-    let items = trash::os_limited::list().map_err(|e| format!("读取回收站失败：{e}"))?;
+    let items = trash::os_limited::list().map_err(|e| crate::tf!("读取回收站失败：{0}", e))?;
     let mut pick = Vec::new();
     let mut missing = 0;
     for o in origs {
@@ -246,20 +246,20 @@ fn restore_many(origs: &[&Path]) -> Result<(), String> {
         }
     }
     if !pick.is_empty() {
-        trash::os_limited::restore_all(pick).map_err(|e| format!("从回收站恢复失败：{e}"))?;
+        trash::os_limited::restore_all(pick).map_err(|e| crate::tf!("从回收站恢复失败：{0}", e))?;
     }
     if missing > 0 {
-        return Err(format!("回收站里找不到 {missing} 个文件"));
+        return Err(crate::tf!("回收站里找不到 {0} 个文件", missing));
     }
     Ok(())
 }
 
 #[cfg(not(any(windows, all(unix, not(target_os = "macos")))))]
 fn restore_many(_origs: &[&Path]) -> Result<(), String> {
-    Err("当前平台不支持从回收站恢复".into())
+    Err(crate::i18n::tr("当前平台不支持从回收站恢复").into())
 }
 
 #[cfg(not(any(windows, all(unix, not(target_os = "macos")))))]
 fn restore_from_trash(_orig: &Path) -> Result<(), String> {
-    Err("当前平台不支持从回收站恢复".into())
+    Err(crate::i18n::tr("当前平台不支持从回收站恢复").into())
 }

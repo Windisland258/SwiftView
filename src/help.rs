@@ -20,8 +20,14 @@ pub fn show(ctx: &egui::Context, km: &Keymap, scope: u8) -> HelpOut {
         _ => crate::i18n::tr("快捷键 · 看图"),
     };
     // 当前界面可用的分组及其条目
-    let groups: Vec<(&str, Vec<&k::Def>)> = k::GROUPS
-        .iter()
+    // 当前界面最常用的分组排前面
+    let first: &[&str] = match scope {
+        k::B => &["浏览"],
+        k::V => &["视频播放", "截图与标记", "快剪"],
+        _ => &["图片", "看图"],
+    };
+    let order = first.iter().chain(k::GROUPS.iter().filter(|g| !first.contains(g)));
+    let groups: Vec<(&str, Vec<&k::Def>)> = order
         .map(|g| (*g, k::DEFS.iter().filter(|d| d.group == *g && d.scope & scope != 0 && km.binds.get(&d.act).is_some_and(|v| !v.is_empty())).collect::<Vec<_>>()))
         .filter(|(_, v)| !v.is_empty())
         .collect();

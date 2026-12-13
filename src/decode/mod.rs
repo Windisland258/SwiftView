@@ -76,12 +76,12 @@ impl DecodedImage {
 
 pub fn read_file(path: &Path) -> Result<Vec<u8>, String> {
     let data = std::fs::read(path).map_err(|e| match e.kind() {
-        std::io::ErrorKind::NotFound => "文件不存在或已被移走".to_string(),
-        std::io::ErrorKind::PermissionDenied => "没有读取权限".to_string(),
-        _ => format!("读取失败：{e}"),
+        std::io::ErrorKind::NotFound => crate::i18n::tr("文件不存在或已被移走").to_string(),
+        std::io::ErrorKind::PermissionDenied => crate::i18n::tr("没有读取权限").to_string(),
+        _ => crate::tf!("读取失败：{0}", e),
     })?;
     if data.is_empty() {
-        return Err("文件是空的（0 字节）".into());
+        return Err(crate::i18n::tr("文件是空的（0 字节）").into());
     }
     Ok(data)
 }
@@ -169,11 +169,11 @@ pub fn decode_data(path: &Path, data: Vec<u8>, color: &crate::color::ColorCtx) -
 fn friendly(e: &str) -> String {
     let l = e.to_ascii_lowercase();
     if l.contains("not enough bytes") || l.contains("unexpected eof") || l.contains("truncated") || l.contains("no more data") {
-        "文件不完整或已损坏（可能下载 / 复制没有完成）".into()
-    } else if e.contains("不支持") || l.contains("unsupported") {
-        format!("暂不支持这种格式。{e}")
+        crate::i18n::tr("文件不完整或已损坏（可能下载 / 复制没有完成）").into()
+    } else if e.contains("不支持") || e.contains("未対応") || l.contains("unsupported") {
+        crate::tf!("暂不支持这种格式。{0}", e)
     } else {
-        format!("文件已损坏或格式异常。{e}")
+        crate::tf!("文件已损坏或格式异常。{0}", e)
     }
 }
 
@@ -205,7 +205,7 @@ pub fn decode_bytes(data: &[u8]) -> Result<Decoded, String> {
     match decode_generic(data) {
         Ok(d) => Ok(d),
         #[cfg(windows)]
-        Err(e) => wic::decode(data).map(|rgba| Decoded::still(rgba, "WIC", None)).map_err(|we| format!("{e}；WIC：{we}")),
+        Err(e) => wic::decode(data).map(|rgba| Decoded::still(rgba, "WIC", None)).map_err(|we| crate::tf!("{0}；WIC：{1}", e, we)),
         #[cfg(not(windows))]
         Err(e) => Err(e),
     }
@@ -227,7 +227,7 @@ fn is_apng(data: &[u8]) -> bool {
 
 fn decode_generic(data: &[u8]) -> Result<Decoded, String> {
     use image::ImageFormat as F;
-    let fmt = image::guess_format(data).map_err(|_| "不支持的图片格式".to_string())?;
+    let fmt = image::guess_format(data).map_err(|_| crate::i18n::tr("不支持的图片格式").to_string())?;
     if matches!(fmt, F::Gif | F::WebP)
         && let Ok(d) = animated::decode(data, fmt)
     {
@@ -243,7 +243,7 @@ fn decode_generic(data: &[u8]) -> Result<Decoded, String> {
     };
     let mut reader = image::ImageReader::with_format(std::io::Cursor::new(data), fmt);
     reader.no_limits();
-    let img = reader.decode().map_err(|e| format!("{name} 解码失败: {e}"))?;
+    let img = reader.decode().map_err(|e| crate::tf!("{0} 解码失败: {1}", name, e))?;
     let rgba = img.into_rgba8();
     let (width, height) = rgba.dimensions();
     Ok(Decoded::still(Rgba { width, height, pixels: rgba.into_raw() }, name, None))

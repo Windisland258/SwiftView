@@ -42,10 +42,10 @@ pub fn show(ctx: &egui::Context, open: bool, meta: Option<&Metadata>, loading: b
                         match meta {
                             None if loading => {
                                 ui.add_space(8.0);
-                                ui.label(RichText::new("正在读取…").font(font(12.5)).color(t::text3()));
+                                ui.label(RichText::new(crate::i18n::tr("正在读取…")).font(font(12.5)).color(t::text3()));
                             }
                             None => {
-                                ui.label(RichText::new("没有可显示的信息").font(font(12.5)).color(t::text3()));
+                                ui.label(RichText::new(crate::i18n::tr("没有可显示的信息")).font(font(12.5)).color(t::text3()));
                             }
                             Some(m) => body(ui, m, &mut out.toast),
                         }
@@ -61,7 +61,7 @@ fn header(ui: &mut Ui, meta: Option<&Metadata>, subtitle: &str, close: &mut bool
         let title = meta
             .and_then(|m| m.path.file_name())
             .map(|n| n.to_string_lossy().to_string())
-            .unwrap_or_else(|| "图片信息".into());
+            .unwrap_or_else(|| crate::i18n::tr("图片信息").into());
         ui.vertical(|ui| {
             ui.set_width(WIDTH - 80.0);
             ui.add(egui::Label::new(RichText::new(title).font(font(15.0)).color(t::text())).truncate());
@@ -71,7 +71,7 @@ fn header(ui: &mut Ui, meta: Option<&Metadata>, subtitle: &str, close: &mut bool
         });
         ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
             let b = ui.add(egui::Button::new(RichText::new("✕").font(font(12.0)).color(t::text2())).frame(false));
-            if b.on_hover_text("关闭 (I)").clicked() {
+            if b.on_hover_text(crate::i18n::tr("关闭 (I)")).clicked() {
                 *close = true;
             }
         });
@@ -80,12 +80,12 @@ fn header(ui: &mut Ui, meta: Option<&Metadata>, subtitle: &str, close: &mut bool
 
 fn body(ui: &mut Ui, m: &Metadata, toast: &mut Option<String>) {
     if let Some(ai) = &m.ai {
-        section(ui, "AI 生成参数", Some(ai.tool));
+        section(ui, crate::i18n::tr("AI 生成参数"), Some(ai.tool));
         if !ai.positive.is_empty() {
-            text_block(ui, "正向提示词", &ai.positive, &ai.positive, toast);
+            text_block(ui, crate::i18n::tr("正向提示词"), &ai.positive, &ai.positive, toast);
         }
         if !ai.negative.is_empty() {
-            text_block(ui, "反向提示词", &ai.negative, &ai.negative, toast);
+            text_block(ui, crate::i18n::tr("反向提示词"), &ai.negative, &ai.negative, toast);
         }
         if !ai.params.is_empty() {
             ui.add_space(2.0);
@@ -93,46 +93,46 @@ fn body(ui: &mut Ui, m: &Metadata, toast: &mut Option<String>) {
         }
         ui.add_space(4.0);
         ui.horizontal(|ui| {
-            if pill_button(ui, "复制全部参数") {
+            if pill_button(ui, crate::i18n::tr("复制全部参数")) {
                 ui.ctx().copy_text(ai.raw.clone());
-                *toast = Some("已复制全部参数".into());
+                *toast = Some(crate::i18n::tr("已复制全部参数").into());
             }
             if let Some((_, s)) = ai.params.iter().find(|(k, _)| k.eq_ignore_ascii_case("seed"))
-                && pill_button(ui, "复制种子")
+                && pill_button(ui, crate::i18n::tr("复制种子"))
             {
                 ui.ctx().copy_text(s.clone());
-                *toast = Some("已复制种子".into());
+                *toast = Some(crate::i18n::tr("已复制种子").into());
             }
         });
     }
 
-    section(ui, "基础信息", None);
-    kv_grid(ui, "basic", m.basic.iter().filter(|(k, _)| *k != "文件名").map(|(k, v)| (*k, v.as_str())));
+    section(ui, crate::i18n::tr("基础信息"), None);
+    kv_grid(ui, "basic", m.basic.iter().filter(|(k, _)| *k != crate::i18n::tr("文件名")).map(|(k, v)| (*k, v.as_str())));
     ui.add_space(4.0);
-    if pill_button(ui, "复制文件路径") {
+    if pill_button(ui, crate::i18n::tr("复制文件路径")) {
         ui.ctx().copy_text(m.path.display().to_string());
-        *toast = Some("已复制文件路径".into());
+        *toast = Some(crate::i18n::tr("已复制文件路径").into());
     }
 
     if !m.video.is_empty() {
-        section(ui, "视频流", None);
+        section(ui, crate::i18n::tr("视频流"), None);
         kv_grid(ui, "video", m.video.iter().map(|(k, v)| (*k, v.as_str())));
     }
     if !m.audio.is_empty() {
-        section(ui, "音频流", None);
+        section(ui, crate::i18n::tr("音频流"), None);
         kv_grid(ui, "audio", m.audio.iter().map(|(k, v)| (*k, v.as_str())));
     }
 
     if !m.exif.is_empty() {
-        section(ui, "拍摄参数", None);
+        section(ui, crate::i18n::tr("拍摄参数"), None);
         kv_grid(ui, "exif", m.exif.iter().map(|(k, v)| (*k, v.as_str())));
     }
 
     if !m.texts.is_empty() {
-        section(ui, "其他文本", None);
+        section(ui, crate::i18n::tr("其他文本"), None);
         for (k, v) in &m.texts {
             let shown = if v.chars().count() > 1500 {
-                format!("{}…\n（共 {} 字符，复制可得完整内容）", truncate(v, 1500), v.chars().count())
+                crate::tf!("{0}…\n（共 {1} 字符，复制可得完整内容）", truncate(v, 1500), v.chars().count())
             } else {
                 v.clone()
             };
@@ -170,9 +170,9 @@ fn text_block(ui: &mut Ui, title: &str, shown: &str, full: &str, toast: &mut Opt
     ui.horizontal(|ui| {
         ui.label(RichText::new(title).font(font(12.0)).color(t::text2()));
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            if ui.add(egui::Button::new(RichText::new("复制").font(font(11.5)).color(t::accent())).frame(false)).clicked() {
+            if ui.add(egui::Button::new(RichText::new(crate::i18n::tr("复制")).font(font(11.5)).color(t::accent())).frame(false)).clicked() {
                 ui.ctx().copy_text(full.to_string());
-                *toast = Some(format!("已复制{title}"));
+                *toast = Some(crate::tf!("已复制{0}", title));
             }
         });
     });

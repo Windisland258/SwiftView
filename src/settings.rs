@@ -61,6 +61,8 @@ pub struct SettingsOut {
     pub theme_changed: bool,
     pub pick_backdrop: bool,
     pub upscale_changed: bool,
+    /// 界面语言改了
+    pub lang_changed: bool,
 }
 
 pub fn show(ctx: &egui::Context, cfg: &mut Config, st: &Stats, ui_st: &mut UiState) -> SettingsOut {
@@ -121,7 +123,7 @@ pub fn show(ctx: &egui::Context, cfg: &mut Config, st: &Stats, ui_st: &mut UiSta
         .show(ctx, |ui| {
             ui.set_width(600.0);
             ui.horizontal(|ui| {
-                ui.label(RichText::new("设置").font(font(17.0)).strong());
+                ui.label(RichText::new(crate::i18n::tr("设置")).font(font(17.0)).strong());
                 ui.add_space(14.0);
                 tabs(ui, &mut ui_st.tab);
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -151,7 +153,7 @@ pub fn show(ctx: &egui::Context, cfg: &mut Config, st: &Stats, ui_st: &mut UiSta
             });
             ui.add_space(12.0);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let done = Button::new(RichText::new("完成").font(font(13.5)).color(t::on_accent())).fill(t::accent()).min_size(vec2(84.0, 32.0));
+                let done = Button::new(RichText::new(crate::i18n::tr("完成")).font(font(13.5)).color(t::on_accent())).fill(t::accent()).min_size(vec2(84.0, 32.0));
                 if ui.add(done).clicked() {
                     out.close = true;
                 }
@@ -168,7 +170,7 @@ pub fn show(ctx: &egui::Context, cfg: &mut Config, st: &Stats, ui_st: &mut UiSta
 
 fn tabs(ui: &mut Ui, tab: &mut Tab) {
     ui.spacing_mut().item_spacing.x = 2.0;
-    for (v, l) in [(Tab::General, "常规"), (Tab::Appearance, "外观"), (Tab::Video, "视频"), (Tab::Keys, "快捷键"), (Tab::Cache, "缓存"), (Tab::About, "关于")] {
+    for (v, l) in [(Tab::General, crate::i18n::tr("常规")), (Tab::Appearance, crate::i18n::tr("外观")), (Tab::Video, crate::i18n::tr("视频")), (Tab::Keys, crate::i18n::tr("快捷键")), (Tab::Cache, crate::i18n::tr("缓存")), (Tab::About, crate::i18n::tr("关于"))] {
         let on = *tab == v;
         let b = Button::new(RichText::new(l).font(font(13.0)).color(if on { t::text() } else { t::text3() }))
             .fill(if on { t::fill_soft() } else { Color32::TRANSPARENT })
@@ -190,8 +192,9 @@ fn heading(ui: &mut Ui, s: &str) {
 fn row(ui: &mut Ui, label: &str, add: impl FnOnce(&mut Ui)) {
     ui.horizontal(|ui| {
         ui.set_min_height(28.0);
-        ui.allocate_ui_with_layout(vec2(150.0, 24.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
-            ui.set_min_width(150.0);
+        let lw = if crate::i18n::lang() == crate::i18n::Lang::Zh { 150.0 } else { 190.0 };
+        ui.allocate_ui_with_layout(vec2(lw, 24.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+            ui.set_min_width(lw);
             ui.label(RichText::new(label).font(font(13.5)).color(t::text()));
         });
         add(ui);
@@ -229,65 +232,76 @@ fn check(ui: &mut Ui, v: &mut bool, text: &str) -> bool {
 }
 
 fn general(ui: &mut Ui, cfg: &mut Config, st: &Stats, out: &mut SettingsOut) {
-    heading(ui, "操作");
-    row(ui, "滚轮", |ui| out.changed |= seg(ui, &mut cfg.wheel_zoom, &[(true, "缩放"), (false, "切换图片")]));
-    row(ui, "看图时按 Esc", |ui| out.changed |= seg(ui, &mut cfg.esc_to_browser, &[(true, "返回浏览"), (false, "退出程序")]));
-    row(ui, "长按放大倍率", |ui| {
+    use crate::i18n::Lang;
+    heading(ui, "语言 · 言語 · Language");
+    row(ui, crate::i18n::tr("界面语言"), |ui| {
+        let mut cur = crate::i18n::lang();
+        let opts: Vec<(Lang, &str)> = Lang::ALL.iter().map(|l| (*l, l.native())).collect();
+        if seg(ui, &mut cur, &opts) {
+            cfg.lang = cur.code().to_string();
+            out.changed = true;
+            out.lang_changed = true;
+        }
+    });
+    heading(ui, crate::i18n::tr("操作"));
+    row(ui, crate::i18n::tr("滚轮"), |ui| out.changed |= seg(ui, &mut cfg.wheel_zoom, &[(true, crate::i18n::tr("缩放")), (false, crate::i18n::tr("切换图片"))]));
+    row(ui, crate::i18n::tr("看图时按 Esc"), |ui| out.changed |= seg(ui, &mut cfg.esc_to_browser, &[(true, crate::i18n::tr("返回浏览")), (false, crate::i18n::tr("退出程序"))]));
+    row(ui, crate::i18n::tr("长按放大倍率"), |ui| {
         let mut v = (cfg.hold_scale * 2.0).round() as u32;
         if seg(ui, &mut v, &[(2, "100%"), (3, "150%"), (4, "200%")]) {
             cfg.hold_scale = v as f32 / 2.0;
             out.changed = true;
         }
     });
-    row(ui, "删除", |ui| out.changed |= check(ui, &mut cfg.delete_with_x, "X 键也可删除到回收站"));
-    heading(ui, "隐私");
-    row(ui, "历史记录", |ui| {
-        if check(ui, &mut cfg.history, "记住最近打开的文件夹、文件和视频播放位置") {
+    row(ui, crate::i18n::tr("删除"), |ui| out.changed |= check(ui, &mut cfg.delete_with_x, crate::i18n::tr("X 键也可删除到回收站")));
+    heading(ui, crate::i18n::tr("隐私"));
+    row(ui, crate::i18n::tr("历史记录"), |ui| {
+        if check(ui, &mut cfg.history, crate::i18n::tr("记住最近打开的文件夹、文件和视频播放位置")) {
             out.changed = true;
             out.history_toggled = true;
         }
     });
     row(ui, "", |ui| {
-        let tip = if cfg.history { format!("已记录 {} 条 · 关闭后会立即清空，不再记录", st.history) } else { "已关闭：不记录任何浏览历史".to_string() };
+        let tip = if cfg.history { crate::tf!("已记录 {0} 条 · 关闭后会立即清空，不再记录", st.history) } else { crate::i18n::tr("已关闭：不记录任何浏览历史").to_string() };
         ui.label(RichText::new(tip).font(font(12.0)).color(t::text3()));
-        if cfg.history && st.history > 0 && ui.add(Button::new(RichText::new("清空").font(font(12.5))).min_size(vec2(52.0, 24.0))).clicked() {
+        if cfg.history && st.history > 0 && ui.add(Button::new(RichText::new(crate::i18n::tr("清空")).font(font(12.5))).min_size(vec2(52.0, 24.0))).clicked() {
             out.clear_history = true;
         }
     });
-    heading(ui, "显示");
-    row(ui, "切图动画", |ui| out.changed |= check(ui, &mut cfg.crossfade, "淡入淡出"));
-    row(ui, "小图放大", |ui| {
+    heading(ui, crate::i18n::tr("显示"));
+    row(ui, crate::i18n::tr("切图动画"), |ui| out.changed |= check(ui, &mut cfg.crossfade, crate::i18n::tr("淡入淡出")));
+    row(ui, crate::i18n::tr("小图放大"), |ui| {
         let mut v = cfg.upscale_max.round() as u32;
-        if seg(ui, &mut v, &[(1, "不放大"), (2, "最多 2×"), (3, "最多 3×"), (4, "最多 4×"), (0, "铺满窗口")]) {
+        if seg(ui, &mut v, &[(1, crate::i18n::tr("不放大")), (2, crate::i18n::tr("最多 2×")), (3, crate::i18n::tr("最多 3×")), (4, crate::i18n::tr("最多 4×")), (0, crate::i18n::tr("铺满窗口"))]) {
             cfg.upscale_max = v as f32;
             out.changed = true;
             out.upscale_changed = true;
         }
     });
     row(ui, "", |ui| {
-        ui.label(RichText::new("低分辨率图片和视频自动放大到适应窗口，用双三次插值保持清晰").font(font(12.0)).color(t::text3()));
+        ui.label(RichText::new(crate::i18n::tr("低分辨率图片和视频自动放大到适应窗口，用双三次插值保持清晰")).font(font(12.0)).color(t::text3()));
     });
-    row(ui, "看图按钮", |ui| out.changed |= check(ui, &mut cfg.nav_buttons, "右上角关闭按钮和左右翻页箭头（鼠标不动时自动隐藏）"));
-    row(ui, "色彩管理", |ui| {
-        if check(ui, &mut cfg.color_management, "按图片 ICC 与显示器配置转换颜色") {
+    row(ui, crate::i18n::tr("看图按钮"), |ui| out.changed |= check(ui, &mut cfg.nav_buttons, crate::i18n::tr("右上角关闭按钮和左右翻页箭头（鼠标不动时自动隐藏）")));
+    row(ui, crate::i18n::tr("色彩管理"), |ui| {
+        if check(ui, &mut cfg.color_management, crate::i18n::tr("按图片 ICC 与显示器配置转换颜色")) {
             out.changed = true;
             out.color_changed = true;
         }
     });
     if cfg!(windows) {
-        heading(ui, "系统");
-        row(ui, "默认看图软件", |ui| {
+        heading(ui, crate::i18n::tr("系统"));
+        row(ui, crate::i18n::tr("默认看图软件"), |ui| {
             if st.assoc_registered {
-                ui.label(RichText::new("已登记").font(font(13.0)).color(t::text2()));
-                if ui.add(Button::new(RichText::new("去系统里设为默认…").font(font(12.5))).min_size(vec2(0.0, 24.0))).clicked() {
+                ui.label(RichText::new(crate::i18n::tr("已登记")).font(font(13.0)).color(t::text2()));
+                if ui.add(Button::new(RichText::new(crate::i18n::tr("去系统里设为默认…")).font(font(12.5))).min_size(vec2(0.0, 24.0))).clicked() {
                     out.open_default_apps = true;
                 }
-                if ui.add(Button::new(RichText::new("取消登记").font(font(12.5))).min_size(vec2(0.0, 24.0))).clicked() {
+                if ui.add(Button::new(RichText::new(crate::i18n::tr("取消登记")).font(font(12.5))).min_size(vec2(0.0, 24.0))).clicked() {
                     out.assoc = Some(false);
                 }
             } else if ui
-                .add(Button::new(RichText::new("登记到“打开方式”和默认应用").font(font(12.5))).min_size(vec2(0.0, 24.0)))
-                .on_hover_text("只写当前用户的注册表，不需要管理员权限，随时可以取消")
+                .add(Button::new(RichText::new(crate::i18n::tr("登记到“打开方式”和默认应用")).font(font(12.5))).min_size(vec2(0.0, 24.0)))
+                .on_hover_text(crate::i18n::tr("只写当前用户的注册表，不需要管理员权限，随时可以取消"))
                 .clicked()
             {
                 out.assoc = Some(true);
@@ -298,7 +312,7 @@ fn general(ui: &mut Ui, cfg: &mut Config, st: &Stats, out: &mut SettingsOut) {
 
 fn appearance(ui: &mut Ui, cfg: &mut Config, out: &mut SettingsOut) {
     use crate::theme::{self as th, ThemeId};
-    heading(ui, "主题");
+    heading(ui, crate::i18n::tr("主题"));
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 12.0;
         for id in ThemeId::ALL {
@@ -314,25 +328,25 @@ fn appearance(ui: &mut Ui, cfg: &mut Config, out: &mut SettingsOut) {
     ui.label(RichText::new(format!("{} · {}", id.name(), id.blurb())).font(font(12.0)).color(t::text3()));
 
     if id == ThemeId::Custom {
-        heading(ui, "背景图片（显示在浏览页）");
-        row(ui, "图片", |ui| {
+        heading(ui, crate::i18n::tr("背景图片（显示在浏览页）"));
+        row(ui, crate::i18n::tr("图片"), |ui| {
             let set = !cfg.backdrop.trim().is_empty();
             let w = (ui.available_width() - if set { 120.0 } else { 70.0 }).max(80.0);
             ui.allocate_ui_with_layout(vec2(w, 24.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
                 ui.set_min_width(w);
-                let (text, c) = if set { (cfg.backdrop.clone(), t::text2()) } else { ("未选择".into(), t::text3()) };
+                let (text, c) = if set { (cfg.backdrop.clone(), t::text2()) } else { (crate::i18n::tr("未选择").into(), t::text3()) };
                 ui.add(egui::Label::new(RichText::new(text).font(font(12.5)).color(c)).truncate());
             });
-            if ui.add(Button::new(RichText::new("选择…").font(font(12.5))).min_size(vec2(56.0, 24.0))).clicked() {
+            if ui.add(Button::new(RichText::new(crate::i18n::tr("选择…")).font(font(12.5))).min_size(vec2(56.0, 24.0))).clicked() {
                 out.pick_backdrop = true;
             }
-            if set && ui.add(Button::new(RichText::new("清除").font(font(12.5))).min_size(vec2(48.0, 24.0))).clicked() {
+            if set && ui.add(Button::new(RichText::new(crate::i18n::tr("清除")).font(font(12.5))).min_size(vec2(48.0, 24.0))).clicked() {
                 cfg.backdrop.clear();
                 out.theme_changed = true;
                 out.changed = true;
             }
         });
-        row(ui, "遮罩浓度", |ui| {
+        row(ui, crate::i18n::tr("遮罩浓度"), |ui| {
             let r = ui.scope(|ui| {
                 t::slider_style(ui);
                 ui.add(egui::Slider::new(&mut cfg.backdrop_dim, 0.0..=0.9).custom_formatter(|v, _| format!("{:.0}%", v * 100.0)).trailing_fill(true))
@@ -341,8 +355,8 @@ fn appearance(ui: &mut Ui, cfg: &mut Config, out: &mut SettingsOut) {
                 out.changed = true;
             }
         });
-        row(ui, "基础明暗", |ui| {
-            if seg(ui, &mut cfg.custom_dark, &[(true, "深色"), (false, "浅色")]) {
+        row(ui, crate::i18n::tr("基础明暗"), |ui| {
+            if seg(ui, &mut cfg.custom_dark, &[(true, crate::i18n::tr("深色")), (false, crate::i18n::tr("浅色"))]) {
                 // 换底色时清掉自定义的底色和文字色，避免深色文字配深色背景
                 if let Some(o) = cfg.theme_colors.get_mut(id.key()) {
                     o.bg = None;
@@ -356,16 +370,16 @@ fn appearance(ui: &mut Ui, cfg: &mut Config, out: &mut SettingsOut) {
         });
     }
 
-    heading(ui, &format!("颜色（只影响「{}」）", id.name()));
+    heading(ui, &crate::tf!("颜色（只影响「{0}」）", id.name()));
     let seed = th::seed_for(&th::ThemeCfg { id, overrides: &cfg.theme_colors, custom_dark: cfg.custom_dark });
     let base = th::preset(id, cfg.custom_dark);
     type Pick = fn(&mut th::Overrides) -> &mut Option<String>;
     let rows: [(&str, egui::Color32, egui::Color32, Pick); 5] = [
-        ("强调色", seed.accent, base.accent, |o| &mut o.accent),
-        ("浏览背景", seed.bg, base.bg, |o| &mut o.bg),
-        ("侧栏与面板", seed.side, base.side, |o| &mut o.side),
-        ("看图背景", seed.canvas, base.canvas, |o| &mut o.canvas),
-        ("文字", seed.text, base.text, |o| &mut o.text),
+        (crate::i18n::tr("强调色"), seed.accent, base.accent, |o| &mut o.accent),
+        (crate::i18n::tr("浏览背景"), seed.bg, base.bg, |o| &mut o.bg),
+        (crate::i18n::tr("侧栏与面板"), seed.side, base.side, |o| &mut o.side),
+        (crate::i18n::tr("看图背景"), seed.canvas, base.canvas, |o| &mut o.canvas),
+        (crate::i18n::tr("文字"), seed.text, base.text, |o| &mut o.text),
     ];
     for (label, cur, def, pick) in rows {
         row(ui, label, |ui| {
@@ -382,7 +396,7 @@ fn appearance(ui: &mut Ui, cfg: &mut Config, out: &mut SettingsOut) {
             if r.changed() {
                 new = Some(Some(th::hex(c)));
             }
-            if label == "强调色" {
+            if label == crate::i18n::tr("强调色") {
                 ui.add_space(6.0);
                 for sw in ACCENTS {
                     let (rect, r) = ui.allocate_exact_size(vec2(18.0, 18.0), egui::Sense::click());
@@ -397,7 +411,7 @@ fn appearance(ui: &mut Ui, cfg: &mut Config, out: &mut SettingsOut) {
                 }
             }
             ui.label(RichText::new(th::hex(cur)).font(egui::FontId::monospace(11.5)).color(t::text3()));
-            if cur != def && ui.add(Button::new(RichText::new("恢复").font(font(12.0)).color(t::text3())).fill(Color32::TRANSPARENT).min_size(vec2(0.0, 22.0))).clicked() {
+            if cur != def && ui.add(Button::new(RichText::new(crate::i18n::tr("恢复")).font(font(12.0)).color(t::text3())).fill(Color32::TRANSPARENT).min_size(vec2(0.0, 22.0))).clicked() {
                 new = Some(None);
             }
             if let Some(v) = new {
@@ -413,7 +427,7 @@ fn appearance(ui: &mut Ui, cfg: &mut Config, out: &mut SettingsOut) {
     }
     if cfg.theme_colors.contains_key(id.key()) {
         ui.add_space(4.0);
-        if ui.add(Button::new(RichText::new("这套主题全部恢复默认颜色").font(font(12.5))).min_size(vec2(0.0, 26.0))).clicked() {
+        if ui.add(Button::new(RichText::new(crate::i18n::tr("这套主题全部恢复默认颜色")).font(font(12.5))).min_size(vec2(0.0, 26.0))).clicked() {
             cfg.theme_colors.remove(id.key());
             out.theme_changed = true;
             out.changed = true;
@@ -476,18 +490,18 @@ fn theme_card(ui: &mut Ui, cfg: &Config, id: crate::theme::ThemeId) -> bool {
 }
 
 fn video(ui: &mut Ui, cfg: &mut Config, st: &Stats, out: &mut SettingsOut) {
-    heading(ui, "播放");
-    row(ui, "播完后", |ui| {
+    heading(ui, crate::i18n::tr("播放"));
+    row(ui, crate::i18n::tr("播完后"), |ui| {
         let mut v = if cfg.video_loop { 1 } else if cfg.video_autonext { 2 } else { 0 };
-        if seg(ui, &mut v, &[(0, "停止"), (1, "循环"), (2, "播放下一个")]) {
+        if seg(ui, &mut v, &[(0, crate::i18n::tr("停止")), (1, crate::i18n::tr("循环")), (2, crate::i18n::tr("播放下一个"))]) {
             cfg.video_loop = v == 1;
             cfg.video_autonext = v == 2;
             out.changed = true;
         }
     });
-    heading(ui, "截图");
-    row(ui, "保存到", |ui| {
-        out.changed |= seg(ui, &mut cfg.shot_place, &[(0, "视频旁 _screenshots"), (1, "视频同目录"), (2, "自定义")]);
+    heading(ui, crate::i18n::tr("截图"));
+    row(ui, crate::i18n::tr("保存到"), |ui| {
+        out.changed |= seg(ui, &mut cfg.shot_place, &[(0, crate::i18n::tr("视频旁 _screenshots")), (1, crate::i18n::tr("视频同目录")), (2, crate::i18n::tr("自定义"))]);
     });
     if cfg.shot_place == 2 {
         row(ui, "", |ui| {
@@ -495,17 +509,17 @@ fn video(ui: &mut Ui, cfg: &mut Config, st: &Stats, out: &mut SettingsOut) {
             let w = (ui.available_width() - 80.0).max(80.0);
             ui.allocate_ui_with_layout(vec2(w, 24.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
                 ui.set_min_width(w);
-                let (text, c) = if set { (cfg.shot_dir.clone(), t::text2()) } else { ("未选择（先存到 _screenshots）".into(), t::text3()) };
+                let (text, c) = if set { (cfg.shot_dir.clone(), t::text2()) } else { (crate::i18n::tr("未选择（先存到 _screenshots）").into(), t::text3()) };
                 ui.add(egui::Label::new(RichText::new(text).font(font(12.5)).color(c)).truncate());
             });
-            if ui.add(Button::new(RichText::new("选择…").font(font(12.5))).min_size(vec2(56.0, 24.0))).clicked() {
+            if ui.add(Button::new(RichText::new(crate::i18n::tr("选择…")).font(font(12.5))).min_size(vec2(56.0, 24.0))).clicked() {
                 out.pick_shot_dir = true;
             }
         });
     }
-    row(ui, "格式", |ui| out.changed |= seg(ui, &mut cfg.shot_jpg, &[(false, "PNG 无损"), (true, "JPG 高质量")]));
-    ui.label(RichText::new("文件名形如 视频名_00h12m34s560ms_marked.png；每次截图都会在该位置自动打点。").font(font(12.0)).color(t::text3()));
-    heading(ui, "快剪（入出点无损导出）");
+    row(ui, crate::i18n::tr("格式"), |ui| out.changed |= seg(ui, &mut cfg.shot_jpg, &[(false, crate::i18n::tr("PNG 无损")), (true, crate::i18n::tr("JPG 高质量"))]));
+    ui.label(RichText::new(crate::i18n::tr("文件名形如 视频名_00h12m34s560ms_marked.png；每次截图都会在该位置自动打点。")).font(font(12.0)).color(t::text3()));
+    heading(ui, crate::i18n::tr("快剪（入出点无损导出）"));
     row(ui, "ffmpeg", |ui| {
         let found = crate::clip::find_ffmpeg(&cfg.ffmpeg_path);
         let w = (ui.available_width() - if cfg.ffmpeg_path.is_empty() { 70.0 } else { 140.0 }).max(80.0);
@@ -513,23 +527,23 @@ fn video(ui: &mut Ui, cfg: &mut Config, st: &Stats, out: &mut SettingsOut) {
             ui.set_min_width(w);
             let (text, c) = match &found {
                 Some(p) => (p.display().to_string(), t::text2()),
-                None => ("未找到：把 ffmpeg.exe 放到 SwiftView 旁边，或点“选择…”".into(), t::warn()),
+                None => (crate::i18n::tr("未找到：把 ffmpeg.exe 放到 SwiftView 旁边，或点“选择…”").into(), t::warn()),
             };
             ui.add(egui::Label::new(RichText::new(text).font(font(12.5)).color(c)).truncate());
         });
-        if ui.add(Button::new(RichText::new("选择…").font(font(12.5))).min_size(vec2(56.0, 24.0))).clicked() {
+        if ui.add(Button::new(RichText::new(crate::i18n::tr("选择…")).font(font(12.5))).min_size(vec2(56.0, 24.0))).clicked() {
             out.pick_ffmpeg = true;
         }
-        if !cfg.ffmpeg_path.is_empty() && ui.add(Button::new(RichText::new("自动").font(font(12.5))).min_size(vec2(0.0, 24.0))).clicked() {
+        if !cfg.ffmpeg_path.is_empty() && ui.add(Button::new(RichText::new(crate::i18n::tr("自动")).font(font(12.5))).min_size(vec2(0.0, 24.0))).clicked() {
             cfg.ffmpeg_path.clear();
             out.changed = true;
         }
     });
-    ui.label(RichText::new("看视频时 Shift+I / Shift+O 设入点出点，Ctrl+Shift+E 导出到视频旁的 _clips 文件夹。不重新编码，起点会对齐到前一个关键帧（通常早 1~2 秒）。").font(font(12.0)).color(t::text3()));
-    heading(ui, "时间轴标记");
-    row(ui, "已保存", |ui| {
-        ui.label(RichText::new(format!("{} 个视频有标记（只存在本机）", st.video_marks)).font(font(13.0)).color(t::text2()));
-        if st.video_marks > 0 && ui.add(Button::new(RichText::new("清空视频标记记录").font(font(12.5))).min_size(vec2(0.0, 24.0))).clicked() {
+    ui.label(RichText::new(crate::i18n::tr("看视频时 Shift+I / Shift+O 设入点出点，Ctrl+Shift+E 导出到视频旁的 _clips 文件夹。不重新编码，起点会对齐到前一个关键帧（通常早 1~2 秒）。")).font(font(12.0)).color(t::text3()));
+    heading(ui, crate::i18n::tr("时间轴标记"));
+    row(ui, crate::i18n::tr("已保存"), |ui| {
+        ui.label(RichText::new(crate::tf!("{0} 个视频有标记（只存在本机）", st.video_marks)).font(font(13.0)).color(t::text2()));
+        if st.video_marks > 0 && ui.add(Button::new(RichText::new(crate::i18n::tr("清空视频标记记录")).font(font(12.5))).min_size(vec2(0.0, 24.0))).clicked() {
             out.clear_marks = true;
         }
     });
@@ -540,11 +554,11 @@ fn keys(ui: &mut Ui, cfg: &mut Config, st: &mut UiState, out: &mut SettingsOut) 
     let km = Keymap::build(&cfg.keys);
     ui.add_space(6.0);
     ui.horizontal(|ui| {
-        let tip = if st.recording.is_some() { "按下新的组合键，Esc 取消" } else if km.has_conflicts() { "红色的键有冲突，同一界面里只会触发其中一个" } else { "单击按键可修改，右键删除；+ 添加第二个键" };
+        let tip = if st.recording.is_some() { crate::i18n::tr("按下新的组合键，Esc 取消") } else if km.has_conflicts() { crate::i18n::tr("红色的键有冲突，同一界面里只会触发其中一个") } else { crate::i18n::tr("单击按键可修改，右键删除；+ 添加第二个键") };
         let c = if st.recording.is_some() { t::accent() } else if km.has_conflicts() { t::danger() } else { t::text3() };
         ui.label(RichText::new(tip).font(font(12.5)).color(c));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if !cfg.keys.is_empty() && ui.add(Button::new(RichText::new("全部恢复默认").font(font(12.5))).min_size(vec2(0.0, 24.0))).clicked() {
+            if !cfg.keys.is_empty() && ui.add(Button::new(RichText::new(crate::i18n::tr("全部恢复默认")).font(font(12.5))).min_size(vec2(0.0, 24.0))).clicked() {
                 cfg.keys.clear();
                 st.recording = None;
                 out.keys_changed = true;
@@ -553,13 +567,13 @@ fn keys(ui: &mut Ui, cfg: &mut Config, st: &mut UiState, out: &mut SettingsOut) 
         });
     });
     for g in k::GROUPS {
-        heading(ui, g);
+        heading(ui, crate::i18n::tr(g));
         for d in k::DEFS.iter().filter(|d| d.group == *g) {
             ui.horizontal(|ui| {
                 ui.set_min_height(28.0);
                 ui.allocate_ui_with_layout(vec2(220.0, 24.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
                     ui.set_min_width(220.0);
-                    ui.label(RichText::new(d.label).font(font(13.0)).color(t::text()));
+                    ui.label(RichText::new(crate::i18n::tr(d.label)).font(font(13.0)).color(t::text()));
                 });
                 ui.spacing_mut().item_spacing.x = 6.0;
                 let chords = km.binds.get(&d.act).cloned().unwrap_or_default();
@@ -567,12 +581,12 @@ fn keys(ui: &mut Ui, cfg: &mut Config, st: &mut UiState, out: &mut SettingsOut) 
                 for (i, c) in chords.iter().enumerate() {
                     let rec = st.recording == Some((d.act, Some(i)));
                     let clash = km.conflicts(d.act, *c);
-                    let r = chip(ui, if rec { "按键…".into() } else { c.label() }, rec, !clash.is_empty());
+                    let r = chip(ui, if rec { crate::i18n::tr("按键…").into() } else { c.label() }, rec, !clash.is_empty());
                     let r = if clash.is_empty() {
                         r
                     } else {
-                        let names: Vec<&str> = clash.iter().map(|a| k::def(*a).label).collect();
-                        r.on_hover_text(format!("与「{}」冲突", names.join("」「")))
+                        let names: Vec<&str> = clash.iter().map(|a| crate::i18n::tr(k::def(*a).label)).collect();
+                        r.on_hover_text(crate::tf!("与「{0}」冲突", names.join(crate::i18n::tr("」「"))))
                     };
                     if r.clicked() {
                         st.recording = if rec { None } else { Some((d.act, Some(i))) };
@@ -583,7 +597,7 @@ fn keys(ui: &mut Ui, cfg: &mut Config, st: &mut UiState, out: &mut SettingsOut) 
                 }
                 let adding = st.recording == Some((d.act, None));
                 if chords.len() < 3 || adding {
-                    let r = chip(ui, if adding { "按键…".into() } else { "+".into() }, adding, false);
+                    let r = chip(ui, if adding { crate::i18n::tr("按键…").into() } else { "+".into() }, adding, false);
                     if r.clicked() {
                         st.recording = if adding { None } else { Some((d.act, None)) };
                     }
@@ -597,8 +611,8 @@ fn keys(ui: &mut Ui, cfg: &mut Config, st: &mut UiState, out: &mut SettingsOut) 
                 }
                 if cfg.keys.contains_key(d.id) {
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        let b = Button::new(RichText::new("恢复").font(font(12.0)).color(t::text3())).fill(Color32::TRANSPARENT).min_size(vec2(0.0, 22.0));
-                        if ui.add(b).on_hover_text(format!("默认：{}", d.defaults.join("  "))).clicked() {
+                        let b = Button::new(RichText::new(crate::i18n::tr("恢复")).font(font(12.0)).color(t::text3())).fill(Color32::TRANSPARENT).min_size(vec2(0.0, 22.0));
+                        if ui.add(b).on_hover_text(crate::tf!("默认：{0}", d.defaults.join("  "))).clicked() {
                             cfg.keys.remove(d.id);
                             st.recording = None;
                             out.keys_changed = true;
@@ -609,8 +623,8 @@ fn keys(ui: &mut Ui, cfg: &mut Config, st: &mut UiState, out: &mut SettingsOut) 
             });
         }
     }
-    heading(ui, "固定按键");
-    ui.label(RichText::new("Esc 返回 / 退出 · 1~9 移动到归类目录（Shift 复制，Ctrl 设置）· 浏览页方向键 / PgUp / PgDn / Home / End / Enter 导航").font(font(12.0)).color(t::text3()));
+    heading(ui, crate::i18n::tr("固定按键"));
+    ui.label(RichText::new(crate::i18n::tr("Esc 返回 / 退出 · 1~9 移动到归类目录（Shift 复制，Ctrl 设置）· 浏览页方向键 / PgUp / PgDn / Home / End / Enter 导航")).font(font(12.0)).color(t::text3()));
 }
 
 fn chip(ui: &mut Ui, text: String, recording: bool, clash: bool) -> egui::Response {
@@ -626,7 +640,7 @@ fn chip(ui: &mut Ui, text: String, recording: bool, clash: bool) -> egui::Respon
 }
 
 fn slots(ui: &mut Ui, cfg: &mut Config, out: &mut SettingsOut) {
-    heading(ui, "归类目录（看图时按 1~9 移动，Shift+数字复制）");
+    heading(ui, crate::i18n::tr("归类目录（看图时按 1~9 移动，Shift+数字复制）"));
     for i in 0..9 {
         ui.horizontal(|ui| {
             ui.set_min_height(28.0);
@@ -635,16 +649,16 @@ fn slots(ui: &mut Ui, cfg: &mut Config, out: &mut SettingsOut) {
             ui.add_space(6.0);
             let set = !cfg.slots[i].trim().is_empty();
             let w = ui.available_width() - 130.0;
-            let text = if set { cfg.slots[i].clone() } else { "未设置".into() };
+            let text = if set { cfg.slots[i].clone() } else { crate::i18n::tr("未设置").into() };
             let color = if set { t::text() } else { t::text3() };
             ui.allocate_ui_with_layout(vec2(w, 24.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
                 ui.set_min_width(w);
                 ui.add(egui::Label::new(RichText::new(text).font(font(13.0)).color(color)).truncate());
             });
-            if ui.add(Button::new(RichText::new("选择…").font(font(12.5))).min_size(vec2(56.0, 24.0))).clicked() {
+            if ui.add(Button::new(RichText::new(crate::i18n::tr("选择…")).font(font(12.5))).min_size(vec2(56.0, 24.0))).clicked() {
                 out.pick_slot = Some(i);
             }
-            if set && ui.add(Button::new(RichText::new("清除").font(font(12.5))).min_size(vec2(48.0, 24.0))).clicked() {
+            if set && ui.add(Button::new(RichText::new(crate::i18n::tr("清除")).font(font(12.5))).min_size(vec2(48.0, 24.0))).clicked() {
                 cfg.slots[i].clear();
                 out.changed = true;
             }
@@ -653,8 +667,8 @@ fn slots(ui: &mut Ui, cfg: &mut Config, out: &mut SettingsOut) {
 }
 
 fn cache(ui: &mut Ui, cfg: &mut Config, st: &Stats, out: &mut SettingsOut) {
-    heading(ui, "缓存");
-    row(ui, "预读内存上限", |ui| {
+    heading(ui, crate::i18n::tr("缓存"));
+    row(ui, crate::i18n::tr("预读内存上限"), |ui| {
         let mut gb = cfg.cache_budget_mb as f32 / 1024.0;
         let r = ui.scope(|ui| {
             t::slider_style(ui);
@@ -665,9 +679,9 @@ fn cache(ui: &mut Ui, cfg: &mut Config, st: &Stats, out: &mut SettingsOut) {
             out.changed = true;
             out.budget_changed = true;
         }
-        ui.label(RichText::new(format!("当前 {}", crate::util::format_size(st.mem_cache_bytes))).font(font(12.0)).color(t::text3()));
+        ui.label(RichText::new(crate::tf!("当前 {0}", crate::util::format_size(st.mem_cache_bytes))).font(font(12.0)).color(t::text3()));
     });
-    row(ui, "缩略图缓存上限", |ui| {
+    row(ui, crate::i18n::tr("缩略图缓存上限"), |ui| {
         let mut gb = cfg.thumb_cache_mb as f32 / 1024.0;
         let r = ui.scope(|ui| {
             t::slider_style(ui);
@@ -678,14 +692,14 @@ fn cache(ui: &mut Ui, cfg: &mut Config, st: &Stats, out: &mut SettingsOut) {
             out.changed = true;
         }
     });
-    row(ui, "缩略图缓存", |ui| {
-        let s = if st.thumb_cache_ok { format!("磁盘占用 {}", crate::util::format_size(st.thumb_cache_bytes)) } else { "被另一个窗口占用，本窗口只用内存".into() };
+    row(ui, crate::i18n::tr("缩略图缓存"), |ui| {
+        let s = if st.thumb_cache_ok { crate::tf!("磁盘占用 {0}", crate::util::format_size(st.thumb_cache_bytes)) } else { crate::i18n::tr("被另一个窗口占用，本窗口只用内存").into() };
         ui.label(RichText::new(s).font(font(13.0)).color(t::text2()));
-        if st.thumb_cache_ok && ui.add(Button::new(RichText::new("清空").font(font(12.5))).min_size(vec2(52.0, 24.0))).clicked() {
+        if st.thumb_cache_ok && ui.add(Button::new(RichText::new(crate::i18n::tr("清空")).font(font(12.5))).min_size(vec2(52.0, 24.0))).clicked() {
             out.clear_thumbs = true;
         }
     });
-    row(ui, "缩略图缓存位置", |ui| {
+    row(ui, crate::i18n::tr("缩略图缓存位置"), |ui| {
         let custom = !cfg.cache_dir.trim().is_empty();
         let w = (ui.available_width() - if custom { 150.0 } else { 70.0 }).max(80.0);
         ui.allocate_ui_with_layout(vec2(w, 24.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
@@ -693,40 +707,40 @@ fn cache(ui: &mut Ui, cfg: &mut Config, st: &Stats, out: &mut SettingsOut) {
             ui.add(egui::Label::new(RichText::new(st.thumb_cache_dir.display().to_string()).font(font(12.5)).color(t::text2())).truncate())
                 .on_hover_text(st.thumb_cache_dir.display().to_string());
         });
-        if ui.add(Button::new(RichText::new("更改…").font(font(12.5))).min_size(vec2(56.0, 24.0))).clicked() {
+        if ui.add(Button::new(RichText::new(crate::i18n::tr("更改…")).font(font(12.5))).min_size(vec2(56.0, 24.0))).clicked() {
             out.pick_cache_dir = true;
         }
-        if custom && ui.add(Button::new(RichText::new("恢复默认").font(font(12.5))).min_size(vec2(0.0, 24.0))).clicked() {
+        if custom && ui.add(Button::new(RichText::new(crate::i18n::tr("恢复默认")).font(font(12.5))).min_size(vec2(0.0, 24.0))).clicked() {
             out.move_cache = Some(None);
         }
     });
-    row(ui, "视频标记", |ui| {
-        ui.label(RichText::new(format!("{} 个视频", st.video_marks)).font(font(13.0)).color(t::text2()));
-        if st.video_marks > 0 && ui.add(Button::new(RichText::new("清空").font(font(12.5))).min_size(vec2(52.0, 24.0))).clicked() {
+    row(ui, crate::i18n::tr("视频标记"), |ui| {
+        ui.label(RichText::new(crate::tf!("{0} 个视频", st.video_marks)).font(font(13.0)).color(t::text2()));
+        if st.video_marks > 0 && ui.add(Button::new(RichText::new(crate::i18n::tr("清空")).font(font(12.5))).min_size(vec2(52.0, 24.0))).clicked() {
             out.clear_marks = true;
         }
     });
-    row(ui, "精选", |ui| {
-        ui.label(RichText::new(format!("{} 个文件", st.picks)).font(font(13.0)).color(t::text2()));
-        if st.picks > 0 && ui.add(Button::new(RichText::new("清空").font(font(12.5))).min_size(vec2(52.0, 24.0))).clicked() {
+    row(ui, crate::i18n::tr("精选"), |ui| {
+        ui.label(RichText::new(crate::tf!("{0} 个文件", st.picks)).font(font(13.0)).color(t::text2()));
+        if st.picks > 0 && ui.add(Button::new(RichText::new(crate::i18n::tr("清空")).font(font(12.5))).min_size(vec2(52.0, 24.0))).clicked() {
             out.clear_picks = true;
         }
     });
-    row(ui, "文件夹排序记忆", |ui| {
-        ui.label(RichText::new(format!("{} 个文件夹", st.folder_sorts)).font(font(13.0)).color(t::text2()));
-        if st.folder_sorts > 0 && ui.add(Button::new(RichText::new("清空").font(font(12.5))).min_size(vec2(52.0, 24.0))).clicked() {
+    row(ui, crate::i18n::tr("文件夹排序记忆"), |ui| {
+        ui.label(RichText::new(crate::tf!("{0} 个文件夹", st.folder_sorts)).font(font(13.0)).color(t::text2()));
+        if st.folder_sorts > 0 && ui.add(Button::new(RichText::new(crate::i18n::tr("清空")).font(font(12.5))).min_size(vec2(52.0, 24.0))).clicked() {
             out.clear_sorts = true;
         }
     });
 }
 
 fn about(ui: &mut Ui) {
-    heading(ui, "关于");
+    heading(ui, crate::i18n::tr("关于"));
     let cfg_path = crate::config::path();
-    ui.label(RichText::new(format!("SwiftView {}  ·  所有数据只存在本机", env!("CARGO_PKG_VERSION"))).font(font(13.0)).color(t::text2()));
+    ui.label(RichText::new(crate::tf!("SwiftView {0}  ·  所有数据只存在本机", env!("CARGO_PKG_VERSION"))).font(font(13.0)).color(t::text2()));
     ui.horizontal(|ui| {
-        ui.label(RichText::new(format!("配置文件：{}", cfg_path.display())).font(font(12.0)).color(t::text3()));
-        if ui.add(Button::new(RichText::new("打开位置").font(font(12.0))).min_size(vec2(0.0, 22.0))).clicked() {
+        ui.label(RichText::new(crate::tf!("配置文件：{0}", cfg_path.display())).font(font(12.0)).color(t::text3()));
+        if ui.add(Button::new(RichText::new(crate::i18n::tr("打开位置")).font(font(12.0))).min_size(vec2(0.0, 22.0))).clicked() {
             if cfg_path.exists() {
                 crate::menu::reveal(&cfg_path);
             } else if let Some(d) = cfg_path.parent() {

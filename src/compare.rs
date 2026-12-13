@@ -182,12 +182,12 @@ pub fn ui(root: &mut Ui, st: &mut Compare, info: &[CellInfo], keymap: &crate::ke
             ui.painter().hline(full.x_range(), full.bottom() - 0.5, t::hairline());
             ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                 ui.spacing_mut().item_spacing.x = 4.0;
-                if icons::button(ui, Icon::Back, vec2(32.0, 32.0), "返回浏览  Esc", false).clicked() {
+                if icons::button(ui, Icon::Back, vec2(32.0, 32.0), crate::i18n::tr("返回浏览  Esc"), false).clicked() {
                     out.push(Out::Exit);
                 }
                 ui.add_space(6.0);
-                ui.label(RichText::new("对比").font(font(14.0)).color(t::text()));
-                ui.label(RichText::new(format!("{n} 张  ·  缩放与位置同步")).font(font(12.5)).color(t::text3()));
+                ui.label(RichText::new(crate::i18n::tr("对比")).font(font(14.0)).color(t::text()));
+                ui.label(RichText::new(crate::tf!("{0} 张  ·  缩放与位置同步", n)).font(font(12.5)).color(t::text3()));
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     ui.spacing_mut().item_spacing.x = 0.0;
                     let wb = vec2(46.0, TOP_H);
@@ -202,7 +202,7 @@ pub fn ui(root: &mut Ui, st: &mut Compare, info: &[CellInfo], keymap: &crate::ke
                     }
                     ui.add_space(14.0);
                     let pick = keymap.hint(crate::keymap::Act::Pick);
-                    let hints = [("滚轮", "缩放"), ("按住", "看 1:1"), ("1-4", "选择"), (pick.as_str(), "精选"), ("Del", "删除"), ("Enter", "单独看")];
+                    let hints = [(crate::i18n::tr("滚轮"), crate::i18n::tr("缩放")), (crate::i18n::tr("按住"), crate::i18n::tr("看 1:1")), ("1-4", crate::i18n::tr("选择")), (pick.as_str(), crate::i18n::tr("精选")), ("Del", crate::i18n::tr("删除")), ("Enter", crate::i18n::tr("单独看"))];
                     for (k, v) in hints.iter().rev() {
                         ui.label(RichText::new(*v).font(font(12.0)).color(t::text3()));
                         ui.add_space(4.0);
@@ -321,9 +321,9 @@ pub fn ui(root: &mut Ui, st: &mut Compare, info: &[CellInfo], keymap: &crate::ke
             p.text(nc, egui::Align2::CENTER_CENTER, (i + 1).to_string(), font(11.0), if selected { t::on_accent() } else { t::text2() });
             p.galley(pos2(nc.x + num / 2.0 + 6.0, pill.top() + pad.y), g, t::text());
             if let Some(e) = &c.error {
-                p.text(r.center(), egui::Align2::CENTER_CENTER, format!("无法显示：{e}"), font(13.0), t::warn());
+                p.text(r.center(), egui::Align2::CENTER_CENTER, crate::tf!("无法显示：{0}", e), font(13.0), t::warn());
             } else if c.dims.is_none() {
-                p.text(r.center(), egui::Align2::CENTER_CENTER, "正在加载…", font(13.0), t::text3());
+                p.text(r.center(), egui::Align2::CENTER_CENTER, crate::i18n::tr("正在加载…"), font(13.0), t::text3());
                 ctx.request_repaint_after(std::time::Duration::from_millis(100));
             }
         }

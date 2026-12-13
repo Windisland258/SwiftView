@@ -50,10 +50,10 @@ pub enum Kind {
 impl Kind {
     fn label(self) -> &'static str {
         match self {
-            Kind::All => "全部",
-            Kind::Images => "图片",
-            Kind::Videos => "视频",
-            Kind::Picks => "精选",
+            Kind::All => crate::i18n::tr("全部"),
+            Kind::Images => crate::i18n::tr("图片"),
+            Kind::Videos => crate::i18n::tr("视频"),
+            Kind::Picks => crate::i18n::tr("精选"),
         }
     }
     fn ok(self, e: &FileEntry, marks: &crate::marks::Marks) -> bool {
@@ -330,6 +330,12 @@ impl Browser {
     }
 
     /// 已加载好的缩略图（看图时大图还没解出来，先拿它放大顶上）
+    /// 界面语言变了：丢掉缓存的文字
+    pub fn lang_changed(&mut self) {
+        self.status_cache.0 = u64::MAX;
+        self.sel_ver += 1;
+    }
+
     pub fn thumb_texture(&self, path: &Path) -> Option<egui::TextureHandle> {
         match self.textures.get(path) {
             Some(Tex::Ready(t, _, _)) => Some(t.clone()),
@@ -519,13 +525,13 @@ impl Browser {
                     ui.spacing_mut().item_spacing.x = 2.0;
                     let b = vec2(32.0, 32.0);
                     ui.add_enabled_ui(!self.history.is_empty(), |ui| {
-                        if icons::button(ui, Icon::Back, b, "后退  Alt+←", false).clicked() {
+                        if icons::button(ui, Icon::Back, b, crate::i18n::tr("后退  Alt+←"), false).clicked() {
                             out.push(BAction::Back);
                         }
                     });
                     let parent = l.dir.and_then(Path::parent);
                     ui.add_enabled_ui(l.dir.is_some(), |ui| {
-                        if icons::button(ui, Icon::Up, b, "上一级  Backspace", false).clicked() {
+                        if icons::button(ui, Icon::Up, b, crate::i18n::tr("上一级  Backspace"), false).clicked() {
                             out.push(parent.map_or(BAction::Home, |p| BAction::Navigate(p.to_path_buf())));
                         }
                     });
@@ -547,7 +553,7 @@ impl Browser {
                         }
                         ui.add_space(10.0);
                         ui.spacing_mut().item_spacing.x = 6.0;
-                        if icons::button(ui, Icon::Gear, b, "设置  Ctrl+,", false).clicked() {
+                        if icons::button(ui, Icon::Gear, b, crate::i18n::tr("设置  Ctrl+,"), false).clicked() {
                             out.push(BAction::Settings);
                         }
                         if l.dir.is_some() {
@@ -561,7 +567,7 @@ impl Browser {
 
     fn breadcrumb(&mut self, ui: &mut Ui, l: &Listing, out: &mut Vec<BAction>) {
         let Some(dir) = l.dir else {
-            ui.label(RichText::new("主页").font(font(14.0)).color(t::text()));
+            ui.label(RichText::new(crate::i18n::tr("主页")).font(font(14.0)).color(t::text()));
             return;
         };
         let parts: Vec<&Path> = {
@@ -598,7 +604,7 @@ impl Browser {
                 ui.add_sized([96.0, 20.0], egui::Slider::new(&mut size, 96.0..=320.0).show_value(false).trailing_fill(true))
             })
             .inner
-            .on_hover_text("缩略图大小  Ctrl+滚轮");
+            .on_hover_text(crate::i18n::tr("缩略图大小  Ctrl+滚轮"));
         if s.changed() {
             out.push(BAction::ThumbSize(size.round() as u32));
         }
@@ -606,14 +612,14 @@ impl Browser {
         ui.add_space(10.0);
         // 升降序
         let ic = if l.sort.ascending { Icon::SortAsc } else { Icon::SortDesc };
-        if icons::button(ui, ic, vec2(30.0, 30.0), if l.sort.ascending { "升序" } else { "降序" }, false).clicked() {
+        if icons::button(ui, ic, vec2(30.0, 30.0), if l.sort.ascending { crate::i18n::tr("升序") } else { crate::i18n::tr("降序") }, false).clicked() {
             out.push(BAction::Sort(SortSpec { ascending: !l.sort.ascending, ..l.sort }));
         }
         let name = |k: SortKey| match k {
-            SortKey::Name => "名称",
-            SortKey::Modified => "修改时间",
-            SortKey::Created => "创建时间",
-            SortKey::Size => "文件大小",
+            SortKey::Name => crate::i18n::tr("名称"),
+            SortKey::Modified => crate::i18n::tr("修改时间"),
+            SortKey::Created => crate::i18n::tr("创建时间"),
+            SortKey::Size => crate::i18n::tr("文件大小"),
         };
         egui::ComboBox::from_id_salt("sort")
             .selected_text(RichText::new(name(l.sort.key)).font(font(13.0)))
@@ -633,7 +639,7 @@ impl Browser {
         let id = Id::unique("search");
         let te = egui::TextEdit::singleline(&mut self.filter)
             .id(id)
-            .hint_text(RichText::new("搜索文件名  Ctrl+F").color(t::text3()))
+            .hint_text(RichText::new(crate::i18n::tr("搜索文件名  Ctrl+F")).color(t::text3()))
             .font(font(13.0))
             .desired_width(190.0)
             .margin(vec2(28.0, 6.0));
@@ -657,8 +663,8 @@ impl Browser {
                 ui.painter().vline(ui.max_rect().right() + 6.0, ui.max_rect().y_range(), t::hairline());
                 egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
                     ui.spacing_mut().item_spacing.y = 1.0;
-                    section(ui, "快速访问", None);
-                    if row(ui, Icon::Grid, "主页", l.dir.is_none(), 0.0).clicked() {
+                    section(ui, crate::i18n::tr("快速访问"), None);
+                    if row(ui, Icon::Grid, crate::i18n::tr("主页"), l.dir.is_none(), 0.0).clicked() {
                         out.push(BAction::Home);
                     }
                     for p in &self.places {
@@ -667,7 +673,7 @@ impl Browser {
                         }
                     }
                     ui.add_space(10.0);
-                    let add = section(ui, "收藏", l.dir.map(|_| "收藏当前文件夹"));
+                    let add = section(ui, crate::i18n::tr("收藏"), l.dir.map(|_| crate::i18n::tr("收藏当前文件夹")));
                     if add && let Some(d) = l.dir {
                         out.push(BAction::AddFavorite(d.to_path_buf()));
                     }
@@ -675,7 +681,7 @@ impl Browser {
                         ui.add_space(2.0);
                         ui.horizontal(|ui| {
                             ui.add_space(10.0);
-                            ui.label(RichText::new("右键文件夹 → 加入收藏").font(font(12.0)).color(t::text3()));
+                            ui.label(RichText::new(crate::i18n::tr("右键文件夹 → 加入收藏")).font(font(12.0)).color(t::text3()));
                         });
                     }
                     for (i, f) in cfg.favorites.iter().enumerate() {
@@ -685,13 +691,13 @@ impl Browser {
                             out.push(BAction::Navigate(p.to_path_buf()));
                         }
                         r.context_menu(|ui| {
-                            if ui.button(RichText::new("移除收藏").font(font(13.0))).clicked() {
+                            if ui.button(RichText::new(crate::i18n::tr("移除收藏")).font(font(13.0))).clicked() {
                                 out.push(BAction::RemoveFavorite(i));
                             }
                         });
                     }
                     ui.add_space(10.0);
-                    section(ui, "此电脑", None);
+                    section(ui, crate::i18n::tr("此电脑"), None);
                     let drives = self.drives.clone();
                     for d in drives {
                         self.tree_node(ui, l, &d, &drive_label(&d), Icon::Drive, 0, out);
@@ -736,10 +742,10 @@ impl Browser {
             out.push(BAction::Navigate(path.to_path_buf()));
         }
         resp.context_menu(|ui| {
-            if ui.button(RichText::new("加入收藏").font(font(13.0))).clicked() {
+            if ui.button(RichText::new(crate::i18n::tr("加入收藏")).font(font(13.0))).clicked() {
                 out.push(BAction::AddFavorite(path.to_path_buf()));
             }
-            if ui.button(RichText::new("在资源管理器中显示").font(font(13.0))).clicked() {
+            if ui.button(RichText::new(crate::i18n::tr("在资源管理器中显示")).font(font(13.0))).clicked() {
                 menu::reveal(path);
             }
         });
@@ -762,7 +768,7 @@ impl Browser {
                     }
                     ui.horizontal(|ui| {
                         ui.add_space(indent + 44.0);
-                        ui.label(RichText::new("读取中…").font(font(12.0)).color(t::text3()));
+                        ui.label(RichText::new(crate::i18n::tr("读取中…")).font(font(12.0)).color(t::text3()));
                     });
                 }
             }
@@ -821,29 +827,29 @@ impl Browser {
         let mut child = ui.new_child(egui::UiBuilder::new().max_rect(right).layout(Layout::right_to_left(Align::Center)));
         child.spacing_mut().item_spacing.x = 6.0;
         if self.multi.is_empty() {
-            child.label(RichText::new("Ctrl / Shift 单击多选  ·  拖到其他软件即可导入").font(font(12.0)).color(t::text3()));
+            child.label(RichText::new(crate::i18n::tr("Ctrl / Shift 单击多选  ·  拖到其他软件即可导入")).font(font(12.0)).color(t::text3()));
         } else {
             let sum = self.sel_summary(l);
             let targets = &sum.targets;
             let n = targets.len();
             let imgs = sum.imgs;
             let small = |text: &str| egui::Button::new(RichText::new(text).font(font(12.5))).corner_radius(t::r_sm()).min_size(vec2(0.0, 26.0));
-            if child.add(small("取消选择")).on_hover_text("Esc").clicked() {
+            if child.add(small(crate::i18n::tr("取消选择"))).on_hover_text("Esc").clicked() {
                 self.multi.clear();
                 self.sel_ver += 1;
             }
             let all_picked = sum.all_picked;
-            if child.add(small(if all_picked { "取消精选" } else { "精选" })).on_hover_text(l.keymap.hint(crate::keymap::Act::Pick)).clicked() {
+            if child.add(small(if all_picked { crate::i18n::tr("取消精选") } else { crate::i18n::tr("精选§动作") })).on_hover_text(l.keymap.hint(crate::keymap::Act::Pick)).clicked() {
                 out.push(BAction::Batch(MenuAction::Pick, targets.clone()));
             }
-            let cmp = egui::Button::new(RichText::new("对比").font(font(12.5)).color(t::on_accent())).fill(t::accent()).corner_radius(t::r_sm()).min_size(vec2(0.0, 26.0));
+            let cmp = egui::Button::new(RichText::new(crate::i18n::tr("对比")).font(font(12.5)).color(t::on_accent())).fill(t::accent()).corner_radius(t::r_sm()).min_size(vec2(0.0, 26.0));
             let ok = (2..=4).contains(&imgs);
-            let tip = if ok { format!("并排对比  {}", l.keymap.hint(crate::keymap::Act::Compare)) } else { "选 2~4 张图片才能对比".into() };
-            if child.add_enabled(ok, cmp).on_hover_text(tip).on_disabled_hover_text("选 2~4 张图片才能对比").clicked() {
+            let tip = if ok { crate::tf!("并排对比  {0}", l.keymap.hint(crate::keymap::Act::Compare)) } else { crate::i18n::tr("选 2~4 张图片才能对比").into() };
+            if child.add_enabled(ok, cmp).on_hover_text(tip).on_disabled_hover_text(crate::i18n::tr("选 2~4 张图片才能对比")).clicked() {
                 out.push(BAction::Batch(MenuAction::Compare, targets.clone()));
             }
             child.add_space(4.0);
-            child.label(RichText::new(format!("已选 {n} 项")).font(font(12.5)).color(t::text()));
+            child.label(RichText::new(crate::tf!("已选 {0} 项", n)).font(font(12.5)).color(t::text()));
         }
         ui.add_space(6.0);
     }
@@ -854,15 +860,15 @@ impl Browser {
         if self.items.is_empty() {
             ui.centered_and_justified(|ui| {
                 let msg = if l.scanning {
-                    "正在读取…"
+                    crate::i18n::tr("正在读取…")
                 } else if !self.filter.is_empty() {
-                    "没有匹配的文件"
+                    crate::i18n::tr("没有匹配的文件")
                 } else if self.kind == Kind::Picks {
-                    "这里还没有精选的文件 · 选中后按 P 精选"
+                    crate::i18n::tr("这里还没有精选的文件 · 选中后按 P 精选")
                 } else if self.kind != Kind::All {
-                    "没有这类文件"
+                    crate::i18n::tr("没有这类文件")
                 } else {
-                    "这个文件夹里没有图片"
+                    crate::i18n::tr("这个文件夹里没有图片")
                 };
                 ui.label(RichText::new(msg).font(font(14.0)).color(t::text3()));
             });
@@ -1347,28 +1353,28 @@ impl Browser {
                         let total: u64 = l.files.iter().map(|e| e.size).sum();
                         let mut s = String::new();
                         if !l.dirs.is_empty() {
-                            s.push_str(&format!("{} 个文件夹  ·  ", l.dirs.len()));
+                            s.push_str(&crate::tf!("{0} 个文件夹  ·  ", l.dirs.len()));
                         }
                         let videos = l.files.iter().filter(|e| crate::video::is_video_path(&e.path)).count();
                         let images = l.files.len() - videos;
                         if images > 0 || videos == 0 {
-                            s.push_str(&format!("{images} 张图片  ·  "));
+                            s.push_str(&crate::tf!("{0} 张图片  ·  ", images));
                         }
                         if videos > 0 {
-                            s.push_str(&format!("{videos} 个视频  ·  "));
+                            s.push_str(&crate::tf!("{0} 个视频  ·  ", videos));
                         }
                         s.push_str(&crate::util::format_size(total));
                         self.status_cache = (l.generation, s);
                     }
                     let mut s = self.status_cache.1.clone();
                     if !self.filter.is_empty() {
-                        s.push_str(&format!("  ·  筛选出 {} 项", self.items.len()));
+                        s.push_str(&crate::tf!("  ·  筛选出 {0} 项", self.items.len()));
                     }
                     ui.label(RichText::new(s).font(font(12.0)).color(t::text3()));
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         if !self.multi.is_empty() {
                             let sz = self.sel_summary(l).size;
-                            ui.label(RichText::new(format!("已选 {} 项  ·  {}", self.multi.len(), crate::util::format_size(sz))).font(font(12.0)).color(t::text2()));
+                            ui.label(RichText::new(crate::tf!("已选 {0} 项  ·  {1}", self.multi.len(), crate::util::format_size(sz))).font(font(12.0)).color(t::text2()));
                         } else if let Some(sel) = &self.selected
                             && let Some(e) = l.files.iter().find(|e| &e.path == sel)
                         {
@@ -1408,20 +1414,20 @@ impl Browser {
                         ui.vertical(|ui| {
                             ui.add_space(4.0);
                             ui.label(RichText::new("SwiftView").font(font(26.0)).strong().color(t::text()));
-                            ui.label(RichText::new("拖入图片或文件夹，或从下面选一个位置开始").font(font(13.5)).color(t::text2()));
+                            ui.label(RichText::new(crate::i18n::tr("拖入图片或文件夹，或从下面选一个位置开始")).font(font(13.5)).color(t::text2()));
                         });
                     });
                     ui.add_space(22.0);
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 10.0;
-                        let primary = egui::Button::new(RichText::new("打开文件夹…").font(font(13.5)).color(t::on_accent()))
+                        let primary = egui::Button::new(RichText::new(crate::i18n::tr("打开文件夹…")).font(font(13.5)).color(t::on_accent()))
                             .fill(t::accent())
                             .corner_radius(t::r_sm())
                             .min_size(vec2(120.0, 34.0));
                         if ui.add(primary).clicked() {
                             out.push(BAction::PickFolder);
                         }
-                        let second = egui::Button::new(RichText::new("打开图片…").font(font(13.5))).corner_radius(t::r_sm()).min_size(vec2(104.0, 34.0));
+                        let second = egui::Button::new(RichText::new(crate::i18n::tr("打开图片…")).font(font(13.5))).corner_radius(t::r_sm()).min_size(vec2(104.0, 34.0));
                         if ui.add(second).clicked() {
                             out.push(BAction::PickFile);
                         }
@@ -1432,11 +1438,11 @@ impl Browser {
                         let roww = per as f32 * (tw + 10.0) - 10.0;
                         ui.add_space(30.0);
                         ui.allocate_ui_with_layout(vec2(roww, 18.0), Layout::left_to_right(Align::Center), |ui| {
-                            ui.label(RichText::new("最近").font(font(12.5)).color(t::text3()));
+                            ui.label(RichText::new(crate::i18n::tr("最近")).font(font(12.5)).color(t::text3()));
                             if !self.recent.is_empty() {
                                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                    let b = egui::Button::new(RichText::new("清空").font(font(12.0)).color(t::text3())).frame(false);
-                                    if ui.add(b).on_hover_text("清空最近记录和视频播放位置").clicked() {
+                                    let b = egui::Button::new(RichText::new(crate::i18n::tr("清空")).font(font(12.0)).color(t::text3())).frame(false);
+                                    if ui.add(b).on_hover_text(crate::i18n::tr("清空最近记录和视频播放位置")).clicked() {
                                         out.push(BAction::ClearHistory);
                                     }
                                 });
@@ -1468,12 +1474,12 @@ impl Browser {
                         ui.horizontal(|ui| {
                             paint_icon(ui, Icon::Clock, 13.0, t::text3());
                             ui.add_space(2.0);
-                            let msg = if self.recent.is_empty() { "打开过的文件夹和文件会显示在这里 · 历史记录可在 设置 → 常规 关闭" } else { "历史记录已开启 · 可在 设置 → 常规 关闭" };
+                            let msg = if self.recent.is_empty() { crate::i18n::tr("打开过的文件夹和文件会显示在这里 · 历史记录可在 设置 → 常规 关闭") } else { crate::i18n::tr("历史记录已开启 · 可在 设置 → 常规 关闭") };
                             ui.label(RichText::new(msg).font(font(12.0)).color(t::text3()));
                         });
                     }
                     ui.add_space(30.0);
-                    ui.label(RichText::new("位置").font(font(12.5)).color(t::text3()));
+                    ui.label(RichText::new(crate::i18n::tr("位置")).font(font(12.5)).color(t::text3()));
                     ui.add_space(8.0);
                     let mut tiles: Vec<(Icon, String, PathBuf)> = self.places.iter().map(|p| (p.icon, p.label.clone(), p.path.clone())).collect();
                     tiles.extend(cfg.favorites.iter().map(|f| (Icon::Star, display_name(Path::new(f)), PathBuf::from(f))));
@@ -1491,7 +1497,7 @@ impl Browser {
                     }
                     ui.add_space(26.0);
                     ui.horizontal_wrapped(|ui| {
-                        for (k, v) in [("Enter", "打开"), ("Backspace", "上一级"), ("Esc", "看图时返回浏览"), ("1-9", "归类"), ("Del", "回收站"), ("I", "图片信息")] {
+                        for (k, v) in [("Enter", crate::i18n::tr("打开")), ("Backspace", crate::i18n::tr("上一级")), ("Esc", crate::i18n::tr("看图时返回浏览")), ("1-9", crate::i18n::tr("归类")), ("Del", crate::i18n::tr("回收站")), ("I", crate::i18n::tr("图片信息"))] {
                             keycap(ui, k);
                             ui.label(RichText::new(v).font(font(12.0)).color(t::text3()));
                             ui.add_space(12.0);
@@ -1590,7 +1596,7 @@ pub fn display_name(p: &Path) -> String {
 fn drive_label(d: &Path) -> String {
     let s = d.display().to_string();
     let s = s.trim_end_matches(['\\', '/']);
-    if s.is_empty() { "/".into() } else { format!("本地磁盘 ({s})") }
+    if s.is_empty() { "/".into() } else { crate::tf!("本地磁盘 ({0})", s) }
 }
 
 #[cfg(windows)]
@@ -1615,7 +1621,7 @@ fn known_places() -> Vec<Place> {
             s.map(PathBuf::from)
         }
     };
-    [(FOLDERID_Desktop, "桌面", Icon::Desktop), (FOLDERID_Pictures, "图片", Icon::Picture), (FOLDERID_Downloads, "下载", Icon::Download)]
+    [(FOLDERID_Desktop, crate::i18n::tr("桌面"), Icon::Desktop), (FOLDERID_Pictures, crate::i18n::tr("图片"), Icon::Picture), (FOLDERID_Downloads, crate::i18n::tr("下载"), Icon::Download)]
         .iter()
         .filter_map(|(id, label, icon)| get(id).map(|path| Place { label: label.to_string(), path, icon: *icon }))
         .collect()
@@ -1624,7 +1630,7 @@ fn known_places() -> Vec<Place> {
 #[cfg(not(windows))]
 fn known_places() -> Vec<Place> {
     let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/"));
-    [("桌面", "Desktop", Icon::Desktop), ("图片", "Pictures", Icon::Picture), ("下载", "Downloads", Icon::Download)]
+    [(crate::i18n::tr("桌面"), "Desktop", Icon::Desktop), (crate::i18n::tr("图片"), "Pictures", Icon::Picture), (crate::i18n::tr("下载"), "Downloads", Icon::Download)]
         .iter()
         .map(|(l, d, i)| Place { label: l.to_string(), path: home.join(d), icon: *i })
         .filter(|p| p.path.is_dir())

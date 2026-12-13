@@ -49,6 +49,8 @@ pub struct Config {
     pub shot_jpg: bool,
     /// ffmpeg.exe 位置（空 = 自动在程序目录和 PATH 里找）
     pub ffmpeg_path: String,
+    /// 界面语言：zh / ja / en（空 = 跟随系统）
+    pub lang: String,
     /// 主题：light / dark / studio / custom
     pub theme: String,
     /// 各主题改过的颜色
@@ -107,6 +109,7 @@ impl Default for Config {
             backdrop: String::new(),
             backdrop_dim: 0.45,
             history: true,
+            lang: String::new(),
             upscale_max: 3.0,
             nav_buttons: true,
         }
@@ -149,7 +152,7 @@ impl Config {
         }
         match toml::to_string_pretty(self) {
             Ok(s) => {
-                let s = format!("# SwiftView 配置（可直接编辑）\n# slots: 主键盘 1~9 对应的归类目录\n\n{s}");
+                let s = crate::tf!("# SwiftView 配置（可直接编辑）\n# slots: 主键盘 1~9 对应的归类目录\n\n{0}", s);
                 if let Err(e) = std::fs::write(&p, s) {
                     log::warn!("保存配置失败 {}: {e}", p.display());
                 }
