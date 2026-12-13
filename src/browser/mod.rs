@@ -81,6 +81,8 @@ pub enum BAction {
     ToggleMaximize,
     Close,
     Settings,
+    /// F1 快捷键一览
+    Help,
     PickFolder,
     PickFile,
     AddFavorite(PathBuf),
@@ -97,6 +99,14 @@ pub enum BAction {
     /// 主页“最近”里的文件 / 文件夹
     OpenPath(PathBuf),
     ClearHistory,
+}
+
+#[derive(Default)]
+struct SelSummary {
+    targets: Vec<PathBuf>,
+    imgs: usize,
+    all_picked: bool,
+    size: u64,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -121,6 +131,14 @@ pub struct Browser {
     pub selected: Option<PathBuf>,
     /// 多选集合（只含文件）；为空时操作对象是 selected
     pub multi: HashSet<PathBuf>,
+    /// 多选每次变化 +1（外部改了 multi 也要 +1），用来缓存选区统计
+    pub sel_ver: u64,
+    /// items 每次重建 +1
+    items_ver: u64,
+    /// 状态栏汇总缓存：(文件列表代数, 文字)
+    status_cache: (u64, String),
+    /// 选区统计缓存：(键, 按网格顺序的文件, 图片数, 是否全部已精选, 总大小)
+    sel_cache: ((u64, usize, u64, u64), std::rc::Rc<SelSummary>),
     /// Shift 范围选择的起点
     anchor: Option<PathBuf>,
     pub kind: Kind,
@@ -203,6 +221,10 @@ impl Browser {
         Self {
             selected: None,
             multi: HashSet::new(),
+            sel_ver: 0,
+            items_ver: 0,
+            status_cache: (u64::MAX, String::new()),
+            sel_cache: ((u64::MAX, 0, 0, 0), std::rc::Rc::new(SelSummary::default())),
             anchor: None,
             kind: Kind::All,
             counts: ((u64::MAX, 0), [0; 4]),
@@ -261,6 +283,7 @@ impl Browser {
         self.filter.clear();
         self.selected = None;
         self.multi.clear();
+        self.sel_ver += 1;
         self.anchor = None;
         self.reset_scroll = true;
         self.tree_scroll = true;
@@ -306,6 +329,14 @@ impl Browser {
         self.textures.insert(path, tex);
     }
 
+    /// 已加载好的缩略图（看图时大图还没解出来，先拿它放大顶上）
+    pub fn thumb_texture(&self, path: &Path) -> Option<egui::TextureHandle> {
+        match self.textures.get(path) {
+            Some(Tex::Ready(t, _, _)) => Some(t.clone()),
+            _ => None,
+        }
+    }
+
     pub fn forget_thumb(&mut self, path: &Path) {
         self.textures.remove(path);
     }
@@ -330,6 +361,20 @@ impl Browser {
         self.kind.ok(e, marks) && (self.filter.is_empty() || e.name.to_lowercase().contains(&self.filter.to_lowercase()))
     }
 
+    /// 选区统计（按网格顺序的文件、图片数、是否全部精选、总大小）。选区 / 列表 / 精选不变时直接用缓存：
+    /// 上万个文件全选时，每帧重新统计会明显拖慢界面
+    fn sel_summary(&mut self, l: &Listing) -> std::rc::Rc<SelSummary> {
+        let key = (self.sel_ver, self.multi.len(), self.items_ver, l.marks.pick_gen);
+        if self.sel_cache.0 != key {
+            let targets = self.targets(l);
+            let imgs = targets.iter().filter(|p| !crate::video::is_video_path(p)).count();
+            let all_picked = !targets.is_empty() && targets.iter().all(|p| l.marks.is_picked(p));
+            let size = l.files.iter().filter(|e| self.multi.contains(&e.path)).map(|e| e.size).sum();
+            self.sel_cache = (key, std::rc::Rc::new(SelSummary { targets, imgs, all_picked, size }));
+        }
+        self.sel_cache.1.clone()
+    }
+
     fn rebuild_items(&mut self, l: &Listing) {
         let pg = if self.kind == Kind::Picks { l.marks.pick_gen } else { 0 };
         let key = (l.generation, self.filter.to_lowercase(), self.kind, pg);
@@ -352,10 +397,12 @@ impl Browser {
                 .map(|(i, _)| Item::File(i)),
         );
         self.items_key = key;
+        self.items_ver += 1;
         // 过滤后看不见的不再算选中
         if !self.multi.is_empty() {
             let visible: HashSet<&Path> = self.items.iter().filter_map(|&it| if let Item::File(i) = it { Some(l.files[i].path.as_path()) } else { None }).collect();
             self.multi.retain(|p| visible.contains(p.as_path()));
+            self.sel_ver += 1;
         }
     }
 
@@ -381,6 +428,7 @@ impl Browser {
         let from = self.anchor.as_ref().and_then(|a| self.items.iter().position(|&it| self.item_path(l, it) == a)).unwrap_or(to);
         let (a, b) = (from.min(to), from.max(to));
         self.multi = self.items[a..=b].iter().filter_map(|&it| if let Item::File(i) = it { Some(l.files[i].path.clone()) } else { None }).collect();
+        self.sel_ver += 1;
     }
 
     fn counts(&mut self, l: &Listing) -> [usize; 4] {
@@ -775,14 +823,16 @@ impl Browser {
         if self.multi.is_empty() {
             child.label(RichText::new("Ctrl / Shift 单击多选  ·  拖到其他软件即可导入").font(font(12.0)).color(t::text3()));
         } else {
-            let targets = self.targets(l);
+            let sum = self.sel_summary(l);
+            let targets = &sum.targets;
             let n = targets.len();
-            let imgs = targets.iter().filter(|p| !crate::video::is_video_path(p)).count();
+            let imgs = sum.imgs;
             let small = |text: &str| egui::Button::new(RichText::new(text).font(font(12.5))).corner_radius(t::r_sm()).min_size(vec2(0.0, 26.0));
             if child.add(small("取消选择")).on_hover_text("Esc").clicked() {
                 self.multi.clear();
+                self.sel_ver += 1;
             }
-            let all_picked = targets.iter().all(|p| l.marks.is_picked(p));
+            let all_picked = sum.all_picked;
             if child.add(small(if all_picked { "取消精选" } else { "精选" })).on_hover_text(l.keymap.hint(crate::keymap::Act::Pick)).clicked() {
                 out.push(BAction::Batch(MenuAction::Pick, targets.clone()));
             }
@@ -1053,18 +1103,22 @@ impl Browser {
                     && let Some(s) = self.selected.clone().filter(|s| s != &path && l.files.iter().any(|e| &e.path == s))
                 {
                     self.multi.insert(s);
+                    self.sel_ver += 1;
                 }
+                self.sel_ver += 1;
                 if !self.multi.remove(&path) {
                     self.multi.insert(path.clone());
                 }
                 self.anchor = Some(path.clone());
             } else {
                 self.multi.clear();
+                self.sel_ver += 1;
                 self.anchor = Some(path.clone());
             }
             self.select(path.clone(), is_dir, out);
         } else if resp.secondary_clicked() && !in_multi {
             self.multi.clear();
+            self.sel_ver += 1;
             self.anchor = Some(path.clone());
             self.select(path.clone(), is_dir, out);
         }
@@ -1087,12 +1141,11 @@ impl Browser {
             keymap: l.keymap,
             picked: !is_dir && l.marks.is_picked(&path),
         };
-        let batch = (in_multi && self.multi.len() > 1).then(|| self.targets(l));
+        let batch = (in_multi && self.multi.len() > 1).then(|| self.sel_summary(l));
         resp.context_menu(|ui| {
-            if let Some(ts) = &batch {
-                let imgs = ts.iter().filter(|p| !crate::video::is_video_path(p)).count();
-                let all_picked = ts.iter().all(|p| l.marks.is_picked(p));
-                if let Some(a) = menu::batch_menu(ui, &ctx_, ts.len(), (2..=4).contains(&imgs), all_picked) {
+            if let Some(sum) = &batch {
+                let ts = &sum.targets;
+                if let Some(a) = menu::batch_menu(ui, &ctx_, ts.len(), (2..=4).contains(&sum.imgs), sum.all_picked) {
                     out.push(BAction::Batch(a, ts.clone()));
                     ui.close();
                 }
@@ -1157,6 +1210,7 @@ impl Browser {
                     A::Copy if self.multi.len() > 1 => out.push(BAction::Batch(MenuAction::CopyFiles, self.targets(l))),
                     A::Copy => self.file_action(l, cur, MenuAction::CopyImage, out),
                     A::Settings => out.push(BAction::Settings),
+                    A::Help => out.push(BAction::Help),
                     A::Pick => {
                         let ts = self.targets(l);
                         if !ts.is_empty() {
@@ -1166,6 +1220,7 @@ impl Browser {
                     A::Compare => out.push(BAction::Batch(MenuAction::Compare, self.targets(l))),
                     A::SelectAll => {
                         self.multi = self.items.iter().filter_map(|&it| if let Item::File(i) = it { Some(l.files[i].path.clone()) } else { None }).collect();
+                        self.sel_ver += 1;
                     }
                     _ => {}
                 }
@@ -1182,7 +1237,10 @@ impl Browser {
                 Key::PageUp => moved = Some(-((self.cols * self.page_rows) as isize)),
                 Key::Home if n > 0 => moved = Some(-(n as isize)),
                 Key::End if n > 0 => moved = Some(n as isize),
-                Key::Escape if !self.multi.is_empty() => self.multi.clear(),
+                Key::Escape if !self.multi.is_empty() => {
+                    self.multi.clear();
+                    self.sel_ver += 1;
+                }
                 Key::Enter => {
                     if let Some(k) = cur {
                         out.push(match self.items[k] {
@@ -1223,6 +1281,7 @@ impl Browser {
                     self.select_range(l, to);
                 } else {
                     self.multi.clear();
+                    self.sel_ver += 1;
                     self.anchor = Some(p.clone());
                 }
                 self.select(p, matches!(it, Item::Dir(_)), out);
@@ -1283,27 +1342,32 @@ impl Browser {
                         ui.label(RichText::new("SwiftView").font(font(12.0)).color(t::text3()));
                         return;
                     };
-                    let total: u64 = l.files.iter().map(|e| e.size).sum();
-                    let mut s = String::new();
-                    if !l.dirs.is_empty() {
-                        s.push_str(&format!("{} 个文件夹  ·  ", l.dirs.len()));
+                    // 汇总只在文件列表变化时算一次
+                    if self.status_cache.0 != l.generation {
+                        let total: u64 = l.files.iter().map(|e| e.size).sum();
+                        let mut s = String::new();
+                        if !l.dirs.is_empty() {
+                            s.push_str(&format!("{} 个文件夹  ·  ", l.dirs.len()));
+                        }
+                        let videos = l.files.iter().filter(|e| crate::video::is_video_path(&e.path)).count();
+                        let images = l.files.len() - videos;
+                        if images > 0 || videos == 0 {
+                            s.push_str(&format!("{images} 张图片  ·  "));
+                        }
+                        if videos > 0 {
+                            s.push_str(&format!("{videos} 个视频  ·  "));
+                        }
+                        s.push_str(&crate::util::format_size(total));
+                        self.status_cache = (l.generation, s);
                     }
-                    let videos = l.files.iter().filter(|e| crate::video::is_video_path(&e.path)).count();
-                    let images = l.files.len() - videos;
-                    if images > 0 || videos == 0 {
-                        s.push_str(&format!("{images} 张图片  ·  "));
-                    }
-                    if videos > 0 {
-                        s.push_str(&format!("{videos} 个视频  ·  "));
-                    }
-                    s.push_str(&crate::util::format_size(total));
+                    let mut s = self.status_cache.1.clone();
                     if !self.filter.is_empty() {
                         s.push_str(&format!("  ·  筛选出 {} 项", self.items.len()));
                     }
                     ui.label(RichText::new(s).font(font(12.0)).color(t::text3()));
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         if !self.multi.is_empty() {
-                            let sz: u64 = l.files.iter().filter(|e| self.multi.contains(&e.path)).map(|e| e.size).sum();
+                            let sz = self.sel_summary(l).size;
                             ui.label(RichText::new(format!("已选 {} 项  ·  {}", self.multi.len(), crate::util::format_size(sz))).font(font(12.0)).color(t::text2()));
                         } else if let Some(sel) = &self.selected
                             && let Some(e) = l.files.iter().find(|e| &e.path == sel)

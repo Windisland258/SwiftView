@@ -61,9 +61,16 @@ pub struct GpuImage {
     base_scale: f32,
     tiled: bool,
     tiles: HashMap<(u32, u32), (GpuTex, u64)>,
+    /// 查看时的旋转（顺时针 90° 的次数，0~3）；只影响显示，不改文件
+    pub rot: u8,
 }
 
 impl GpuImage {
+    /// 旋转后的显示尺寸
+    pub fn dims(&self) -> (u32, u32) {
+        if self.rot % 2 == 1 { (self.height, self.width) } else { (self.width, self.height) }
+    }
+
     /// 显示的还是超大图的临时低清预览
     pub fn is_provisional(&self) -> bool {
         self.src.provisional
@@ -84,6 +91,8 @@ pub struct ViewParams {
 
 pub struct ImageRenderer {
     pipeline: wgpu::RenderPipeline,
+    globals_layout: wgpu::BindGroupLayout,
+    samplers: (wgpu::Sampler, wgpu::Sampler),
     globals_buf: wgpu::Buffer,
     globals_linear: wgpu::BindGroup,
     globals_nearest: wgpu::BindGroup,
@@ -156,8 +165,9 @@ impl ImageRenderer {
                 ],
             })
         };
-        let globals_linear = mk_globals(&mk_sampler(wgpu::FilterMode::Linear));
-        let globals_nearest = mk_globals(&mk_sampler(wgpu::FilterMode::Nearest));
+        let samplers = (mk_sampler(wgpu::FilterMode::Linear), mk_sampler(wgpu::FilterMode::Nearest));
+        let globals_linear = mk_globals(&samplers.0);
+        let globals_nearest = mk_globals(&samplers.1);
 
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("image"),
@@ -248,6 +258,8 @@ impl ImageRenderer {
         let inst_buf = make_inst_buf(device, inst_cap);
         Self {
             pipeline,
+            globals_layout,
+            samplers,
             globals_buf,
             globals_linear,
             globals_nearest,
@@ -256,6 +268,48 @@ impl ImageRenderer {
             mip_layout,
             mip_sampler,
             inst_buf,
+            inst_cap,
+            draws: Vec::new(),
+            use_nearest: false,
+            frame: 0,
+            image: None,
+            prev: None,
+            fade_start: None,
+        }
+    }
+
+    /// 再开一个渲染器（对比模式每格一个），复用已编译好的管线：
+    /// DX12 上每编译一次着色器管线要几十到上百毫秒，进对比时不能每格都编一遍
+    pub fn share(&self, device: &wgpu::Device) -> Self {
+        let globals_buf = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("globals"),
+            size: std::mem::size_of::<Globals>() as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let mk_globals = |s: &wgpu::Sampler| {
+            device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("globals"),
+                layout: &self.globals_layout,
+                entries: &[
+                    wgpu::BindGroupEntry { binding: 0, resource: globals_buf.as_entire_binding() },
+                    wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(s) },
+                ],
+            })
+        };
+        let inst_cap = 64;
+        Self {
+            pipeline: self.pipeline.clone(),
+            globals_layout: self.globals_layout.clone(),
+            samplers: self.samplers.clone(),
+            globals_linear: mk_globals(&self.samplers.0),
+            globals_nearest: mk_globals(&self.samplers.1),
+            globals_buf,
+            tex_layout: self.tex_layout.clone(),
+            mip_pipeline: self.mip_pipeline.clone(),
+            mip_layout: self.mip_layout.clone(),
+            mip_sampler: self.mip_sampler.clone(),
+            inst_buf: make_inst_buf(device, inst_cap),
             inst_cap,
             draws: Vec::new(),
             use_nearest: false,
@@ -289,6 +343,7 @@ impl ImageRenderer {
         img: Arc<DecodedImage>,
         fade_from: Option<([f32; 2], f32)>,
     ) {
+        let keep_rot = self.image.as_ref().filter(|i| i.path == path).map_or(0, |i| i.rot);
         match (self.image.take(), fade_from) {
             (Some(mut old), Some((origin, scale))) => {
                 old.tiles.clear(); // 淡出只需要基础层，分块显存立即释放
@@ -316,6 +371,7 @@ impl ImageRenderer {
             tiled,
             tiles: HashMap::new(),
             src: img,
+            rot: keep_rot,
         });
     }
 
@@ -461,24 +517,36 @@ impl ImageRenderer {
         if let Some(f) = &self.prev {
             pending = true;
             self.draws.push((f.img.base.bind.clone(), insts.len() as u32));
+            let (fw, fh) = f.img.dims();
             insts.push(Inst {
-                dst: [f.origin[0].round(), f.origin[1].round(), f.img.width as f32 * f.scale, f.img.height as f32 * f.scale],
+                dst: [f.origin[0].round(), f.origin[1].round(), fw as f32 * f.scale, fh as f32 * f.scale],
                 uv: [0.0, 0.0, 1.0, 1.0],
-                p: [1.0 - t, if v.smooth && f.scale > 1.0 && !f.img.tiled { 1.0 } else { 0.0 }, 0.0, 0.0],
+                p: [1.0 - t, if v.smooth && f.scale > 1.0 && !f.img.tiled { 1.0 } else { 0.0 }, f.img.rot as f32, 0.0],
             });
         }
+        let rot = img.rot % 4;
+        let (rw, rh) = img.dims();
         self.draws.push((img.base.bind.clone(), insts.len() as u32));
         insts.push(Inst {
-            dst: [ox, oy, img.width as f32 * s, img.height as f32 * s],
+            dst: [ox, oy, rw as f32 * s, rh as f32 * s],
             uv: [0.0, 0.0, 1.0, 1.0],
-            p: [a_new, sm, 0.0, 0.0],
+            p: [a_new, sm, rot as f32, 0.0],
         });
 
         if img.tiled && s > img.base_scale * 1.001 {
-            let ix0 = ((0.0 - ox) / s).max(0.0);
-            let iy0 = ((0.0 - oy) / s).max(0.0);
-            let ix1 = ((v.viewport[0] - ox) / s).min(img.width as f32);
-            let iy1 = ((v.viewport[1] - oy) / s).min(img.height as f32);
+            // 视口在“旋转后”坐标里的可见范围，再换回原图坐标挑分块
+            let vx0 = ((0.0 - ox) / s).max(0.0);
+            let vy0 = ((0.0 - oy) / s).max(0.0);
+            let vx1 = ((v.viewport[0] - ox) / s).min(rw as f32);
+            let vy1 = ((v.viewport[1] - oy) / s).min(rh as f32);
+            let (w, h) = (img.width as f32, img.height as f32);
+            let (ix0, iy0, ix1, iy1) = match rot {
+                1 => (vy0, h - vy1, vy1, h - vy0),
+                2 => (w - vx1, h - vy1, w - vx0, h - vy0),
+                3 => (w - vy1, vx0, w - vy0, vx1),
+                _ => (vx0, vy0, vx1, vy1),
+            };
+            let (ix0, iy0) = (ix0.max(0.0), iy0.max(0.0));
             if ix1 > ix0 && iy1 > iy0 {
                 let (c0, c1) = ((ix0 as u32) / TILE, (ix1.ceil() as u32).div_ceil(TILE));
                 let (r0, r1) = ((iy0 as u32) / TILE, (iy1.ceil() as u32).div_ceil(TILE));
@@ -508,10 +576,17 @@ impl ImageRenderer {
                     let entry = img.tiles.get_mut(&(c, r)).unwrap();
                     entry.1 = self.frame;
                     self.draws.push((entry.0.bind.clone(), insts.len() as u32));
+                    let (x, y, tw, th) = (x as f32, y as f32, tw as f32, th as f32);
+                    let (rx, ry, rtw, rth) = match rot {
+                        1 => (h - (y + th), x, th, tw),
+                        2 => (w - (x + tw), h - (y + th), tw, th),
+                        3 => (y, w - (x + tw), th, tw),
+                        _ => (x, y, tw, th),
+                    };
                     insts.push(Inst {
-                        dst: [ox + x as f32 * s, oy + y as f32 * s, tw as f32 * s, th as f32 * s],
+                        dst: [ox + rx * s, oy + ry * s, rtw * s, rth * s],
                         uv: [0.0, 0.0, 1.0, 1.0],
-                        p: [a_new, 0.0, 0.0, 0.0],
+                        p: [a_new, 0.0, rot as f32, 0.0],
                     });
                 }
             }
@@ -552,6 +627,13 @@ impl ImageRenderer {
             pass.set_bind_group(1, bind, &[]);
             pass.draw(0..4, *i..*i + 1);
         }
+    }
+
+    /// 当前图旋转 90°（`cw` = 顺时针）。返回新的旋转后尺寸。
+    pub fn rotate(&mut self, cw: bool) -> Option<(u32, u32)> {
+        let i = self.image.as_mut()?;
+        i.rot = if cw { (i.rot + 1) % 4 } else { (i.rot + 3) % 4 };
+        Some(i.dims())
     }
 
     pub fn resident_tiles(&self) -> usize {

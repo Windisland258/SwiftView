@@ -40,8 +40,9 @@ pub struct ThumbDone {
     pub warm: bool,
 }
 
-/// 同时读整张大图的线程数：机械硬盘上多路并发读会来回寻道，反而更慢
-const MAX_FULL_READS: u32 = 3;
+/// 同时读整张图的线程数：固态硬盘 4 路；机械硬盘多路并发读会来回寻道，反而更慢，只给 2 路
+const MAX_FULL_READS: u32 = 4;
+const MAX_FULL_READS_SLOW: u32 = 2;
 /// 小于这个大小的 JPEG 直接完整生成，不走“先出预览”两段式
 const QUICK_MIN_BYTES: u64 = 3 * 1024 * 1024;
 
@@ -265,8 +266,9 @@ fn quick_stage(s: &Shared, r: &ThumbReq) -> Option<ThumbDone> {
     }
     let t0 = Instant::now();
     // Windows 资源管理器已经生成过的缩略图：不读原图
+    // 大文件，或者在机械硬盘上（读一个小文件也要几百毫秒的寻道）：先看系统缓存
     #[cfg(windows)]
-    if r.size >= QUICK_MIN_BYTES
+    if (r.size >= QUICK_MIN_BYTES || crate::drive::is_slow(&r.path))
         && let Some(img) = crate::decode::shellthumb::cached(&r.path, THUMB_PX)
         && img.width.max(img.height) >= 200
     {
@@ -382,7 +384,13 @@ fn fit(img: Rgba) -> Rgba {
 /// 读整个文件；同一时刻最多 MAX_FULL_READS 路。预热只在没有别的整图读取时才读（机械硬盘让给可见区域）
 fn gated_read(s: &Shared, path: &Path, warm: bool) -> (Option<Vec<u8>>, Duration) {
     let t = Instant::now();
-    let max = if warm { 1 } else { MAX_FULL_READS };
+    let slow = crate::drive::is_slow(path);
+    let max = match (warm, slow) {
+        (true, true) => 1,
+        (true, false) => 2,
+        (false, true) => MAX_FULL_READS_SLOW,
+        (false, false) => MAX_FULL_READS,
+    };
     {
         let mut n = s.reads.lock();
         while *n >= max {

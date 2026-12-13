@@ -22,6 +22,7 @@ pub enum Act {
     Undo,
     Settings,
     Pick,
+    Help,
     // 浏览
     Search,
     SelectAll,
@@ -47,6 +48,8 @@ pub enum Act {
     NextImage,
     FullscreenF,
     ColorMgmt,
+    RotateCw,
+    RotateCcw,
     // 视频
     PlayPause,
     Back5,
@@ -104,6 +107,7 @@ pub static DEFS: &[Def] = &[
     d!(Undo, "undo", "撤销", "通用", ALL, ["Ctrl+Z"]),
     d!(Settings, "settings", "设置", "通用", ALL, ["Ctrl+,"]),
     d!(Pick, "pick", "精选 / 取消精选", "通用", ALL, ["P"]),
+    d!(Help, "help", "快捷键一览", "通用", ALL, ["F1"]),
     d!(Search, "search", "搜索文件名", "浏览", B, ["Ctrl+F"]),
     d!(SelectAll, "select_all", "全选", "浏览", B, ["Ctrl+A"]),
     d!(Compare, "compare", "对比所选图片（2~4 张）", "浏览", B, ["C"]),
@@ -126,6 +130,8 @@ pub static DEFS: &[Def] = &[
     d!(NextImage, "next_image", "下一张", "图片", I, ["Right", "D", "Space"]),
     d!(FullscreenF, "fullscreen_f", "全屏", "图片", I, ["F"]),
     d!(ColorMgmt, "color_mgmt", "色彩管理开关", "图片", I, ["Ctrl+Shift+C"]),
+    d!(RotateCw, "rotate_cw", "顺时针旋转 90°（仅查看）", "图片", I, ["Ctrl+R"]),
+    d!(RotateCcw, "rotate_ccw", "逆时针旋转 90°（仅查看）", "图片", I, ["Ctrl+L"]),
     d!(PlayPause, "play_pause", "播放 / 暂停", "视频播放", V, ["Space"]),
     d!(Back5, "back5", "后退 5 秒", "视频播放", V, ["Left"]),
     d!(Fwd5, "fwd5", "前进 5 秒（长按 = 临时 3 倍速）", "视频播放", V, ["Right"]),

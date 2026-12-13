@@ -37,6 +37,10 @@ mod util;
 mod keymap;
 mod marks;
 mod history;
+mod drive;
+#[macro_use]
+mod i18n;
+mod help;
 mod video;
 mod videobar;
 mod view;

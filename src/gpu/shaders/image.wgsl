@@ -24,7 +24,13 @@ fn vs(@builtin(vertex_index) vi: u32, @location(0) dst: vec4<f32>, @location(1) 
     let p = dst.xy + c * dst.zw;
     var o: VOut;
     o.pos = vec4<f32>(p.x / g.viewport.x * 2.0 - 1.0, 1.0 - p.y / g.viewport.y * 2.0, 0.0, 1.0);
-    o.uv = mix(uvr.xy, uvr.zw, c);
+    // prm.z = 顺时针 90° 的次数：把屏幕上的角点换回原图里的角点
+    let r = u32(prm.z + 0.5);
+    var cs = c;
+    if r == 1u { cs = vec2<f32>(c.y, 1.0 - c.x); }
+    else if r == 2u { cs = vec2<f32>(1.0 - c.x, 1.0 - c.y); }
+    else if r == 3u { cs = vec2<f32>(1.0 - c.y, c.x); }
+    o.uv = mix(uvr.xy, uvr.zw, cs);
     o.alpha = prm.x;
     o.hq = prm.y;
     return o;

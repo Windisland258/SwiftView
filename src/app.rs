@@ -130,6 +130,8 @@ pub struct App {
     sort: SortSpec,
     files_gen: u64,
     settings_open: bool,
+    /// F1 快捷键一览
+    help_open: bool,
     rename: Option<RenameState>,
     viewer_menu: Option<egui::Pos2>,
     clip_rx: Option<Receiver<Result<String, String>>>,
@@ -161,6 +163,8 @@ pub struct App {
     history: crate::history::History,
     /// 卡顿诊断：上一帧以来收到的缩略图数 / 上次记日志的时间
     perf_thumbs: usize,
+    /// 浏览页第一次按 Esc 的时间（2 秒内再按才退出）
+    exit_armed: Option<Instant>,
     perf_logged: Option<Instant>,
     csv_rx: Option<Receiver<Result<PathBuf, String>>>,
     settings_ui: crate::settings::UiState,
@@ -197,6 +201,15 @@ const HOLD_BOOST_MS: u64 = 250;
 fn fmt_rate(r: f64) -> String {
     let s = format!("{r:.2}");
     s.trim_end_matches('0').trim_end_matches('.').to_string()
+}
+
+thread_local! {
+    static PERF_MARKS: std::cell::RefCell<Vec<(&'static str, Instant)>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// 卡顿诊断：记下这一帧走到某一步的时间
+fn perf_mark(name: &'static str) {
+    PERF_MARKS.with(|m| m.borrow_mut().push((name, Instant::now())));
 }
 
 impl App {
@@ -258,6 +271,7 @@ impl App {
             sort: SortSpec::default(),
             files_gen: 0,
             settings_open: false,
+            help_open: false,
             rename: None,
             viewer_menu: None,
             clip_rx: None,
@@ -281,6 +295,7 @@ impl App {
             marks: crate::marks::Marks::load(),
             history,
             perf_thumbs: 0,
+            exit_armed: None,
             perf_logged: None,
             csv_rx: None,
             settings_ui: Default::default(),
@@ -1070,6 +1085,11 @@ impl App {
                 self.request_redraw();
             }
             A::ToBrowser => self.back_to_browser(),
+            A::Help => {
+                self.help_open = !self.help_open;
+                self.request_redraw();
+            }
+            A::RotateCw | A::RotateCcw => self.rotate_view(act == A::RotateCw),
             A::Pick => {
                 if let Some(p) = self.current.clone() {
                     self.toggle_picks(vec![p]);
@@ -1392,6 +1412,7 @@ impl App {
         self.browser.forget_thumb(&e.path);
         let next = (!self.files.is_empty()).then(|| i.min(self.files.len() - 1));
         self.browser.multi.remove(&e.path);
+        self.browser.sel_ver += 1;
         if let Some(c) = self.compare.as_mut() {
             c.remove_path(&e.path);
         }
@@ -1518,6 +1539,7 @@ impl App {
         let n = group.len();
         self.ops.submit(Action::Group(group));
         self.browser.multi.clear();
+        self.browser.sel_ver += 1;
         self.toast(format!("已将 {n} 项移入回收站 · Ctrl+Z 撤销"));
     }
 
@@ -1569,6 +1591,8 @@ impl App {
         let dn = crate::browser::display_name(&dir);
         if !copy {
             self.browser.multi.clear();
+            self.browser.sel_ver += 1;
+        self.browser.sel_ver += 1;
         }
         self.toast(format!("已{} {n} 项到 {dn} · Ctrl+Z 撤销", if copy { "复制" } else { "移动" }));
     }
@@ -1661,6 +1685,7 @@ impl App {
         self.swallow_keys = true;
         // 回到浏览页时保留这几张的选择，方便接着操作
         self.browser.multi = c.cells.iter().cloned().collect();
+        self.browser.sel_ver += 1;
         if let Some(p) = c.cells.get(c.sel) {
             self.browser.reveal(Some(p.clone()));
         }
@@ -1677,10 +1702,17 @@ impl App {
     fn poll_compare(&mut self) {
         let (Some(c), Some(g)) = (self.compare.as_ref(), self.gfx.as_mut()) else { return };
         while g.cmp.len() < c.cells.len() {
-            g.cmp.push(ImageRenderer::new(&g.gpu.device, g.gpu.config.format));
+            let r = g.images.share(&g.gpu.device);
+            g.cmp.push(r);
         }
         let mut changed = false;
+        // 每次最多上传一格（一张大图上传要几十毫秒），其余下一帧接着传，进对比时界面不卡
+        let mut uploaded = false;
         for (i, p) in c.cells.iter().enumerate() {
+            if uploaded {
+                changed = true;
+                break;
+            }
             let r = &mut g.cmp[i];
             let showing_preview = r.image.as_ref().is_some_and(|im| im.path == *p && im.is_provisional());
             if r.current_path() == Some(p) && !showing_preview {
@@ -1691,6 +1723,7 @@ impl App {
                 Some(Slot::Ready(img) | Slot::Preview(img)) => {
                     r.set_image(&g.gpu.device, &g.gpu.queue, p.clone(), img, None);
                     changed = true;
+                    uploaded = true;
                 }
                 Some(Slot::Failed(_)) if r.current_path().is_some() => {
                     r.clear();
@@ -2117,6 +2150,7 @@ impl App {
             }
             BAction::Close => self.exit_requested = true,
             BAction::Settings => self.settings_open = true,
+            BAction::Help => self.help_open = true,
             BAction::PickFolder => {
                 #[cfg(windows)]
                 if let Some(d) = rfd::FileDialog::new().set_title("打开文件夹").pick_folder() {
@@ -2530,7 +2564,8 @@ impl App {
                 let upload_ms = t.elapsed().as_secs_f64() * 1000.0;
                 let win = win_size(&g.gpu);
                 if !self.stale_shown && !keep_view {
-                    self.view = View::fit(V2::new(img.width() as f32, img.height() as f32), win);
+                    let (dw, dh) = g.images.image.as_ref().map_or((img.width(), img.height()), |i| i.dims());
+                    self.view = View::fit(V2::new(dw as f32, dh as f32), win);
                 }
                 self.stale_shown = false;
                 self.play = img
@@ -2585,7 +2620,25 @@ impl App {
     fn img_size(&self) -> Option<V2> {
         let g = self.gfx.as_ref()?;
         let i = g.images.image.as_ref()?;
-        Some(V2::new(i.width as f32, i.height as f32))
+        let (w, h) = i.dims();
+        Some(V2::new(w as f32, h as f32))
+    }
+
+    /// 查看时旋转 90°（不改文件，换图后复原）
+    fn rotate_view(&mut self, cw: bool) {
+        if self.video.is_some() || self.compare.is_some() {
+            return;
+        }
+        let Some(g) = self.gfx.as_mut() else { return };
+        if g.images.rotate(cw).is_none() {
+            return;
+        }
+        let rot = g.images.image.as_ref().map_or(0, |i| i.rot);
+        self.zoom_anim = None;
+        self.hold = None;
+        self.reset_fit();
+        let deg = [0, 90, 180, 270][rot as usize % 4];
+        self.toast(if deg == 0 { "已转回原方向".to_string() } else { format!("已旋转 {deg}°（仅查看，不改文件）") });
     }
 
     fn full_win(&self) -> V2 {
@@ -2750,18 +2803,39 @@ impl App {
 
     fn render(&mut self) {
         let t0 = Instant::now();
+        PERF_MARKS.with(|m| m.borrow_mut().clear());
         self.render_frame();
         let ms = t0.elapsed().as_secs_f32() * 1000.0;
         let thumbs = std::mem::take(&mut self.perf_thumbs);
-        // 卡顿诊断：一帧超过 150 ms 记一行（最多每秒一行）
-        if ms > 150.0 && self.perf_logged.is_none_or(|t| t.elapsed() > Duration::from_secs(1)) {
+        // 卡顿诊断：一帧超过阈值（默认 150 ms，环境变量 SV_PERF_MS 可改）记一行，带各阶段耗时
+        static LIMIT: std::sync::OnceLock<f32> = std::sync::OnceLock::new();
+        let limit = *LIMIT.get_or_init(|| std::env::var("SV_PERF_MS").ok().and_then(|v| v.parse().ok()).unwrap_or(150.0));
+        let quiet = limit >= 100.0 && self.perf_logged.is_some_and(|t| t.elapsed() < Duration::from_secs(1));
+        if ms > limit && !quiet {
             self.perf_logged = Some(Instant::now());
-            log::warn!("界面卡顿：一帧 {ms:.0} ms（{:?}，本帧处理缩略图 {thumbs} 张，文件 {} 个）", self.screen, self.files.len());
+            let mut last = t0;
+            let parts: Vec<String> = PERF_MARKS.with(|m| {
+                m.borrow()
+                    .iter()
+                    .map(|(name, t)| {
+                        let d = t.saturating_duration_since(last).as_secs_f32() * 1000.0;
+                        last = *t;
+                        format!("{name} {d:.0}")
+                    })
+                    .collect()
+            });
+            log::warn!(
+                "界面卡顿：一帧 {ms:.0} ms（{:?}，本帧处理缩略图 {thumbs} 张，文件 {} 个）[{}]",
+                self.screen,
+                self.files.len(),
+                parts.join(" · ")
+            );
         }
     }
 
     fn render_frame(&mut self) {
         self.thumbs.set_warm_active(self.screen == Screen::Browser);
+        perf_mark("开始");
         if self.screen == Screen::Browser {
             self.drain_thumbs();
         }
@@ -2786,6 +2860,10 @@ impl App {
             && (!shown_matches || provisional)
             && self.error.is_none()
             && now.duration_since(self.loading_since) > Duration::from_millis(120);
+        // 大图还没解出来（机械硬盘上读几十 MB 要一两秒）：先把浏览页的缩略图放大顶上，解完再换清晰的
+        let placeholder = (self.screen == Screen::Viewer && loading && !shown_matches && self.video.is_none())
+            .then(|| self.current.as_ref().and_then(|p| self.browser.thumb_texture(p)))
+            .flatten();
         let error = self.error.as_ref().map(|e| {
             let name = self.current.as_ref().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
             (name, e.to_string())
@@ -2860,6 +2938,7 @@ impl App {
         let Some(g) = self.gfx.as_mut() else { return };
         let gpu = &mut g.gpu;
         let (w, h) = (gpu.config.width, gpu.config.height);
+        perf_mark("准备");
         let pending = screen == Screen::Viewer && g.images.prepare(
             &gpu.device,
             &gpu.queue,
@@ -2895,7 +2974,14 @@ impl App {
         let mut menu_closed = false;
         let mut rename_out = RenameOut::None;
         let mut settings_out = None;
-        let modal = self.settings_open || self.rename.is_some();
+        let mut help_out: Option<crate::help::HelpOut> = None;
+        let help_open = self.help_open;
+        let help_scope = match screen {
+            Screen::Viewer if self.video.is_some() => crate::keymap::V,
+            Screen::Viewer => crate::keymap::I,
+            _ => crate::keymap::B,
+        };
+        let modal = self.settings_open || self.help_open || self.rename.is_some();
         let listing = Listing {
             dir: self.dir.as_deref(),
             files: &self.files,
@@ -2917,6 +3003,7 @@ impl App {
         let clip = self.clip;
         let cur_picked = self.current.as_ref().is_some_and(|p| self.marks.is_picked(p));
         let cur_marks: Vec<f64> = self.current.as_ref().filter(|_| is_video).map(|p| self.marks.markers(p).to_vec()).unwrap_or_default();
+        perf_mark("图像上传");
         let out = g.egui_ctx.run_ui(raw, |ui| {
             match screen {
                 Screen::Browser => {
@@ -2929,6 +3016,15 @@ impl App {
                 }
                 Screen::Viewer => {
                     let d = crate::drawer::show(ui.ctx(), drawer_open, meta.as_deref(), meta_loading, &subtitle);
+                    if let Some(tex) = &placeholder {
+                        let full = ui.ctx().content_rect();
+                        let area = egui::Rect::from_min_max(full.min, egui::pos2(full.max.x - d.width, full.max.y));
+                        let sz = tex.resolution_vec2();
+                        let k = (area.width() / sz.x).min(area.height() / sz.y);
+                        let r = egui::Rect::from_center_size(area.center(), sz * k);
+                        let uv = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
+                        ui.ctx().layer_painter(egui::LayerId::background()).image(tex.id(), r, uv, egui::Color32::from_white_alpha(235));
+                    }
                     copied = d.toast;
                     close_drawer = d.close;
                     overlay.right_inset = d.width;
@@ -2973,9 +3069,13 @@ impl App {
             if let Some(stats) = &stats {
                 settings_out = Some(crate::settings::show(ui.ctx(), cfg, stats, settings_ui));
             }
+            if help_open {
+                help_out = Some(crate::help::show(ui.ctx(), keymap, help_scope));
+            }
         });
         g.egui_state.handle_platform_output(&g.window, out.platform_output);
         let ppp = out.pixels_per_point;
+        perf_mark("界面");
         let prims = g.egui_ctx.tessellate(out.shapes, ppp);
         for (id, deltas) in &out.textures_delta.set {
             for delta in deltas {
@@ -3015,6 +3115,7 @@ impl App {
             }
         }
 
+        perf_mark("纹理网格");
         let frame = match gpu.surface.get_current_texture() {
             wgpu::CurrentSurfaceTexture::Success(t) | wgpu::CurrentSurfaceTexture::Suboptimal(t) => t,
             wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost => {
@@ -3034,6 +3135,7 @@ impl App {
         let target = frame.texture.create_view(&Default::default());
         let mut enc = gpu.device.create_command_encoder(&Default::default());
         let sd = egui_wgpu::ScreenDescriptor { size_in_pixels: [w, h], pixels_per_point: ppp };
+        perf_mark("等待取帧");
         let extra = g.egui_renderer.update_buffers(&gpu.device, &gpu.queue, &mut enc, &prims, &sd);
         {
             let mut pass = enc
@@ -3071,9 +3173,11 @@ impl App {
             }
             g.egui_renderer.render(&mut pass, &prims, &sd);
         }
+        perf_mark("录制");
         gpu.queue.submit(extra.into_iter().chain([enc.finish()]));
         g.window.pre_present_notify();
         gpu.queue.present(frame);
+        perf_mark("提交");
         for id in &out.textures_delta.free {
             g.egui_renderer.free_texture(id);
         }
@@ -3135,6 +3239,17 @@ impl App {
         if let Some(o) = settings_out {
             self.on_settings(o);
         }
+        if let Some(o) = help_out
+            && (o.close || o.open_settings)
+        {
+            self.help_open = false;
+            if o.open_settings {
+                self.settings_ui.tab = crate::settings::Tab::Keys;
+                self.settings_open = true;
+            }
+            self.request_redraw();
+        }
+        perf_mark("处理操作");
     }
 
     fn is_current_shown(&self) -> bool {
@@ -3401,7 +3516,7 @@ impl App {
     }
 
     fn modal_open(&self) -> bool {
-        self.settings_open || self.rename.is_some()
+        self.settings_open || self.help_open || self.rename.is_some()
     }
 
     fn on_key(&mut self, el: &ActiveEventLoop, ev: &KeyEvent) {
@@ -3438,10 +3553,10 @@ impl App {
                         if let Some(i) = self.index {
                             self.open_index(i);
                         } else {
-                            el.exit();
+                            self.esc_exit(el);
                         }
                     } else {
-                        el.exit();
+                        self.esc_exit(el);
                     }
                 }
                 _ => {}
@@ -3507,6 +3622,16 @@ impl App {
                 }
             }
             _ => {}
+        }
+    }
+
+    /// 浏览页 / 主页按 Esc：先提示，2 秒内再按一次才退出，防止误按直接关掉
+    fn esc_exit(&mut self, el: &ActiveEventLoop) {
+        if self.exit_armed.is_some_and(|t| t.elapsed() < Duration::from_millis(2000)) {
+            el.exit();
+        } else {
+            self.exit_armed = Some(Instant::now());
+            self.toast("再按一次 Esc 退出");
         }
     }
 

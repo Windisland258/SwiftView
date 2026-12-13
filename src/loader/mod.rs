@@ -197,6 +197,10 @@ fn worker(s: Arc<Shared>) {
                     insert(&s, job.path.clone(), Slot::Preview(Arc::new(p)));
                     s.waker.wake();
                 }
+                // 测试用：模拟机械硬盘上读大图很慢
+                if let Some(ms) = std::env::var("SV_TEST_DECODE_DELAY_MS").ok().and_then(|v| v.parse::<u64>().ok()) {
+                    std::thread::sleep(std::time::Duration::from_millis(ms));
+                }
                 match decode_data(&job.path, data, &s.color) {
                     Ok(img) => Slot::Ready(Arc::new(img)),
                     Err(e) => Slot::Failed(e.into()),
