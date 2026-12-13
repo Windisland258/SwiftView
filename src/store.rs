@@ -5,16 +5,20 @@
 //! - 文件夹排序记忆：一个小 JSON（与配置同目录），多实例互不锁。
 
 use crate::scan::{SortKey, SortSpec};
-use parking_lot::Mutex;
+use parking_lot::{Condvar, Mutex, RwLock};
 use redb::{Database, ReadableDatabase, ReadableTable, ReadableTableMetadata, TableDefinition};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 const THUMBS: TableDefinition<&str, &[u8]> = TableDefinition::new("thumbs_v1");
 
+/// 读写都只拿读锁（redb 自己处理并发）；只有搬家 / 压缩要独占。
+/// 数据库在后台线程打开：上次被强制关掉时 redb 要先修复，可能要好几秒，不能卡住启动。
 pub struct ThumbStore {
-    db: Mutex<Option<Database>>,
+    db: RwLock<Option<Database>>,
     path: Mutex<PathBuf>,
+    ready: Mutex<bool>,
+    ready_cv: Condvar,
 }
 
 /// 默认缓存目录（设置里没指定位置时）
@@ -63,11 +67,38 @@ fn now_secs() -> u64 {
 
 impl ThumbStore {
     /// `custom`：设置里指定的缓存目录（空 = 默认）
+    #[cfg(test)]
     pub fn open(custom: &str) -> Self {
+        let s = Self::open_lazy(custom);
+        s.open_now();
+        s
+    }
+
+    /// 只记下位置，不碰磁盘；之后在后台调用 open_now
+    pub fn open_lazy(custom: &str) -> Self {
         let dir = if custom.trim().is_empty() { default_cache_dir() } else { PathBuf::from(custom.trim()) };
         let path = dir.join("thumbs.redb");
+        Self { db: RwLock::new(None), path: Mutex::new(path), ready: Mutex::new(false), ready_cv: Condvar::new() }
+    }
+
+    pub fn open_now(&self) {
+        let t = std::time::Instant::now();
+        let path = self.path.lock().clone();
         let db = open_db(&path);
-        Self { db: Mutex::new(db), path: Mutex::new(path) }
+        *self.db.write() = db;
+        *self.ready.lock() = true;
+        self.ready_cv.notify_all();
+        let ms = t.elapsed().as_millis();
+        if ms > 300 {
+            log::info!("缩略图缓存打开用了 {ms} ms（上次可能没有正常退出，redb 做了修复）");
+        }
+    }
+
+    fn wait_ready(&self) {
+        let mut r = self.ready.lock();
+        while !*r {
+            self.ready_cv.wait(&mut r);
+        }
     }
 
     pub fn dir(&self) -> PathBuf {
@@ -78,7 +109,8 @@ impl ThumbStore {
     pub fn relocate(&self, new_dir: &Path) -> Result<(), String> {
         std::fs::create_dir_all(new_dir).map_err(|e| format!("无法创建目录：{e}"))?;
         let new_path = new_dir.join("thumbs.redb");
-        let mut db = self.db.lock();
+        self.wait_ready();
+        let mut db = self.db.write();
         let mut path = self.path.lock();
         if *path == new_path {
             return Ok(());
@@ -103,7 +135,8 @@ impl ThumbStore {
 
 
     pub fn get(&self, key: &str) -> Option<Vec<u8>> {
-        let g = self.db.lock();
+        self.wait_ready();
+        let g = self.db.read();
         let db = g.as_ref()?;
         let txn = db.begin_read().ok()?;
         let t = txn.open_table(THUMBS).ok()?;
@@ -112,12 +145,21 @@ impl ThumbStore {
         (b.len() > 8).then(|| b[8..].to_vec())
     }
 
+    /// 缓存里有没有这一项（只看键，不读图）
+    pub fn contains(&self, key: &str) -> bool {
+        self.wait_ready();
+        let g = self.db.read();
+        let Some(db) = g.as_ref() else { return false };
+        db.begin_read().ok().and_then(|txn| txn.open_table(THUMBS).ok()).and_then(|t| t.get(key).ok().flatten().map(|_| ())).is_some()
+    }
+
     /// 批量写入（由缩略图 worker 攒批后调用）
     pub fn put_many(&self, items: &[(String, Vec<u8>)]) {
         if items.is_empty() {
             return;
         }
-        let g = self.db.lock();
+        self.wait_ready();
+        let g = self.db.read();
         let Some(db) = g.as_ref() else { return };
         let res = (|| -> Result<(), redb::Error> {
             let txn = db.begin_write()?;
@@ -144,14 +186,23 @@ impl ThumbStore {
         std::fs::metadata(&*self.path.lock()).map_or(0, |m| m.len())
     }
 
+    /// 界面线程调用：不等锁（正在打开 / 压缩时按可用显示）
     pub fn available(&self) -> bool {
-        self.db.lock().is_some()
+        if !*self.ready.lock() {
+            return true;
+        }
+        self.db.try_read().is_none_or(|g| g.is_some())
     }
 
     /// 超出上限时淘汰最旧的条目，直到降到上限的 80%
     pub fn prune(&self, budget: u64) {
-        let mut g = self.db.lock();
-        let Some(db) = g.as_mut() else { return };
+        // 文件本身没超就不用逐条统计（逐条统计要把整个库读一遍）
+        if self.file_size() <= budget {
+            return;
+        }
+        self.wait_ready();
+        let g = self.db.read();
+        let Some(db) = g.as_ref() else { return };
         let res = (|| -> Result<bool, redb::Error> {
             let mut items: Vec<(u64, String, u64)> = Vec::new();
             let mut total = 0u64;
@@ -190,9 +241,12 @@ impl ThumbStore {
             txn.commit()?;
             Ok(true)
         })();
+        drop(g);
         match res {
             Ok(true) => {
-                let _ = db.compact(redb::CompactionMode::default());
+                if let Some(db) = self.db.write().as_mut() {
+                    let _ = db.compact(redb::CompactionMode::default());
+                }
                 log::info!("缩略图缓存已淘汰到 {} MB 以内", budget / 1_048_576);
             }
             Ok(false) => {}
@@ -201,7 +255,8 @@ impl ThumbStore {
     }
 
     pub fn clear(&self) {
-        let mut g = self.db.lock();
+        self.wait_ready();
+        let mut g = self.db.write();
         let Some(db) = g.as_mut() else { return };
         let res = (|| -> Result<(), redb::Error> {
             let txn = db.begin_write()?;
@@ -217,7 +272,8 @@ impl ThumbStore {
 
     #[allow(dead_code)]
     pub fn len(&self) -> u64 {
-        let g = self.db.lock();
+        self.wait_ready();
+        let g = self.db.read();
         let Some(db) = g.as_ref() else { return 0 };
         db.begin_read().ok().and_then(|t| t.open_table(THUMBS).ok()).and_then(|t| t.len().ok()).unwrap_or(0)
     }

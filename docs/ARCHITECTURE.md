@@ -13,8 +13,8 @@ swiftview/
    ├─ view.rs           视图数学：适应窗口、锚点缩放、平移约束、长按 1:1 映射
    ├─ browser/          内置资源管理器：目录树、收藏、虚拟化缩略图网格、多选、过滤栏、矢量图标
    ├─ compare.rs        对比模式：2~4 格布局、同步缩放 / 平移 / 长按 1:1
-   ├─ thumbs.rs         缩略图流水线（WIC 缩放解码 → JPEG → redb）
-   ├─ store.rs          redb 缩略图库、文件夹排序记忆
+   ├─ thumbs.rs         缩略图流水线（可见区域 → 预取 → 整个文件夹后台预热进磁盘缓存；WIC 缩放解码 → JPEG → redb）
+   ├─ store.rs          redb 缩略图库（后台打开，读写不互斥）、文件夹排序记忆
    ├─ scan/             目录枚举（FindFirstFileExW）与自然排序
    ├─ decode/           解码：zune-jpeg / png / image / WIC 兜底 / 动图 / 内嵌预览 / EXIF 转正 / 降采样
    ├─ loader/           解码线程池 + Generation 取消 + 字节预算 LRU

@@ -159,6 +159,9 @@ pub struct App {
     keymap: crate::keymap::Keymap,
     marks: crate::marks::Marks,
     history: crate::history::History,
+    /// 卡顿诊断：上一帧以来收到的缩略图数 / 上次记日志的时间
+    perf_thumbs: usize,
+    perf_logged: Option<Instant>,
     csv_rx: Option<Receiver<Result<PathBuf, String>>>,
     settings_ui: crate::settings::UiState,
     /// 按住“前进”键：短按松手 +5 秒，长按临时 3 倍速
@@ -202,6 +205,7 @@ impl App {
         let keymap = crate::keymap::Keymap::build(&cfg.keys);
         cfg.apply_theme(false);
         let history = crate::history::History::load(cfg.history);
+        let browser = Browser::new(waker.clone());
         Self {
             ops: Ops::new(waker.clone()),
             waker,
@@ -246,7 +250,7 @@ impl App {
             perf_scan: None,
             perf_frame: None,
             screen: Screen::Browser,
-            browser: Browser::new(),
+            browser,
             thumbs,
             sorts: FolderSorts::load(),
             dir: None,
@@ -276,6 +280,8 @@ impl App {
             keymap,
             marks: crate::marks::Marks::load(),
             history,
+            perf_thumbs: 0,
+            perf_logged: None,
             csv_rx: None,
             settings_ui: Default::default(),
             fwd_hold: None,
@@ -326,6 +332,7 @@ impl App {
 
     /// 浏览模式进入某个文件夹
     fn browse_to(&mut self, dir: PathBuf, record: bool) {
+        self.thumbs.warm(Vec::new());
         self.screen = Screen::Browser;
         let prev = self.dir.clone();
         self.browser.entered(prev, &dir, record);
@@ -338,6 +345,7 @@ impl App {
     }
 
     fn go_home(&mut self) {
+        self.thumbs.warm(Vec::new());
         let prev = self.dir.take();
         if let Some(p) = prev {
             self.browser.entered(Some(p), Path::new(""), true);
@@ -415,6 +423,11 @@ impl App {
 
     /// 停止播放并释放文件（删除 / 重命名 / 移动前必须调用）
     fn stop_video(&mut self) {
+        self.stop_video_inner(false);
+    }
+
+    /// `wait`：等播放线程完全退出（文件句柄释放）
+    fn stop_video_inner(&mut self, wait: bool) {
         self.remember_video_pos();
         self.video_preview = None;
         self.preview_tex = None;
@@ -423,7 +436,11 @@ impl App {
         if let Some(v) = self.video.take() {
             self.cfg.video_volume = self.video_status.volume.clamp(0.0, 1.0);
             self.cfg.video_muted = self.video_status.muted;
-            drop(v);
+            if wait {
+                v.close_wait();
+            } else {
+                drop(v);
+            }
         }
         self.video_press = None;
         self.fwd_hold = None;
@@ -451,10 +468,15 @@ impl App {
 
     fn release_file(&mut self, p: &Path) {
         if self.video.as_ref().is_some_and(|v| v.path == p) {
-            self.stop_video();
+            if let Some(pv) = self.video_preview.take() {
+                pv.close_wait();
+            }
+            self.stop_video_inner(true);
         }
-        if self.scrub.as_ref().is_some_and(|s| s.0 == p) {
-            self.scrub = None;
+        if self.scrub.as_ref().is_some_and(|s| s.0 == p)
+            && let Some((_, pv, _)) = self.scrub.take()
+        {
+            pv.close_wait();
         }
     }
 
@@ -1586,8 +1608,10 @@ impl App {
         });
         for p in &paths {
             // 正在播放 / 扫帧的视频先放开，接收方才能读
-            if self.scrub.as_ref().is_some_and(|s| &s.0 == p) {
-                self.scrub = None;
+            if self.scrub.as_ref().is_some_and(|s| &s.0 == p)
+                && let Some((_, pv, _)) = self.scrub.take()
+            {
+                pv.close_wait();
             }
         }
         log::info!("拖出 {} 个文件", paths.len());
@@ -2114,6 +2138,7 @@ impl App {
             }
             BAction::Selected(p) => self.loader.focus(&p, &[]),
             BAction::Want(list) => self.thumbs.want(list),
+            BAction::Warm(list) => self.thumbs.warm(list),
             BAction::Batch(a, paths) => match a {
                 MenuAction::Delete => self.batch_delete(paths),
                 MenuAction::MoveTo(s) => self.batch_slot(paths, s, false),
@@ -2359,8 +2384,33 @@ impl App {
 
     // ───────────────────────── 后台结果 ─────────────────────────
 
+    /// 收缩略图结果。每次最多处理一小批（建纹理在界面线程上做），剩下的下一帧接着处理，
+    /// 这样一大批缓存命中同时回来时界面也不会卡住。
+    fn drain_thumbs(&mut self) {
+        let mut got_thumb = false;
+        let t0 = Instant::now();
+        let mut n = 0;
+        while n < 64 && t0.elapsed() < Duration::from_millis(8) {
+            let Ok(d) = self.thumbs.rx.try_recv() else { break };
+            if let Some(g) = &self.gfx {
+                // 纯预热完成不用重画（视频要显示时长角标除外）
+                got_thumb |= !d.warm || d.duration.is_some();
+                self.browser.on_thumb(&g.egui_ctx, d);
+                self.perf_thumbs += 1;
+            }
+            n += 1;
+        }
+        // 没处理完的留到下一帧
+        if (got_thumb || !self.thumbs.rx.is_empty()) && self.screen == Screen::Browser {
+            self.request_redraw();
+        }
+    }
+
     fn poll_background(&mut self) {
         self.waker.clear();
+        if self.browser.poll_tree() {
+            self.request_redraw();
+        }
         self.poll_backdrop();
         self.drive_scrub();
         if let Some(rx) = &self.scan_rx
@@ -2380,16 +2430,7 @@ impl App {
         while let Ok(out) = self.ops.rx.try_recv() {
             self.on_op_outcome(out);
         }
-        let mut got_thumb = false;
-        while let Ok(d) = self.thumbs.rx.try_recv() {
-            if let Some(g) = &self.gfx {
-                self.browser.on_thumb(&g.egui_ctx, d.path, d.img, d.provisional, d.duration);
-                got_thumb = true;
-            }
-        }
-        if got_thumb && self.screen == Screen::Browser {
-            self.request_redraw();
-        }
+        self.drain_thumbs();
         if let Some(rx) = &self.clip_rx
             && let Ok(r) = rx.try_recv()
         {
@@ -2665,7 +2706,9 @@ impl App {
             attrs = attrs.with_undecorated_shadow(true).with_corner_preference(CornerPreference::Round);
         }
         let attrs = attrs.with_maximized(saved.is_some_and(|(_, max)| max));
+        let t_win = Instant::now();
         let window = Arc::new(el.create_window(attrs).expect("create window"));
+        let t_gpu = Instant::now();
         let gpu = match Gpu::new(window.clone()) {
             Ok(g) => g,
             Err(e) => {
@@ -2675,6 +2718,7 @@ impl App {
                 return;
             }
         };
+        let t_ui = Instant::now();
         let egui_ctx = egui::Context::default();
         crate::theme::apply(&egui_ctx);
         let egui_state = egui_winit::State::new(
@@ -2687,6 +2731,15 @@ impl App {
         );
         let egui_renderer = egui_wgpu::Renderer::new(&gpu.device, gpu.config.format, Default::default());
         let images = ImageRenderer::new(&gpu.device, gpu.config.format);
+        let ms = |a: Instant, b: Instant| b.saturating_duration_since(a).as_millis();
+        let now = Instant::now();
+        log::info!(
+            "启动耗时：进程到建窗口 {} ms · 建窗口 {} ms · GPU {} ms · 渲染器 {} ms",
+            ms(self.started, t_win),
+            ms(t_win, t_gpu),
+            ms(t_gpu, t_ui),
+            ms(t_ui, now)
+        );
         self.gfx = Some(Gfx { window, gpu, egui_ctx, egui_state, egui_renderer, images, cmp: Vec::new() });
         self.refresh_theme();
         self.track_window();
@@ -2696,6 +2749,22 @@ impl App {
     }
 
     fn render(&mut self) {
+        let t0 = Instant::now();
+        self.render_frame();
+        let ms = t0.elapsed().as_secs_f32() * 1000.0;
+        let thumbs = std::mem::take(&mut self.perf_thumbs);
+        // 卡顿诊断：一帧超过 150 ms 记一行（最多每秒一行）
+        if ms > 150.0 && self.perf_logged.is_none_or(|t| t.elapsed() > Duration::from_secs(1)) {
+            self.perf_logged = Some(Instant::now());
+            log::warn!("界面卡顿：一帧 {ms:.0} ms（{:?}，本帧处理缩略图 {thumbs} 张，文件 {} 个）", self.screen, self.files.len());
+        }
+    }
+
+    fn render_frame(&mut self) {
+        self.thumbs.set_warm_active(self.screen == Screen::Browser);
+        if self.screen == Screen::Browser {
+            self.drain_thumbs();
+        }
         if self.screen == Screen::Compare {
             self.poll_compare();
         }

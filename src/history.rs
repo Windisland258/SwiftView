@@ -104,9 +104,10 @@ impl History {
         self.save();
     }
 
-    /// 还存在的最近文件夹 / 文件（各最多 n 个）
+    /// 最近的文件夹 / 文件（各最多 n 个）
     pub fn recent(&self, n: usize) -> Vec<Recent> {
-        let pick = |dir: bool| self.data.recent.iter().filter(move |r| r.dir == dir && if dir { r.path.is_dir() } else { r.path.is_file() }).take(n).cloned();
+        // 不在界面线程上检查是否还存在：机械硬盘休眠时一次检查就要等它转起来（好几秒）。点开时再检查。
+        let pick = |dir: bool| self.data.recent.iter().filter(move |r| r.dir == dir).take(n).cloned();
         pick(true).chain(pick(false)).collect()
     }
 

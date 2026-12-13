@@ -20,6 +20,9 @@ const GAP: f32 = 6.0;
 const PAD: f32 = 8.0;
 const LABEL_H: f32 = 24.0;
 const MAX_TEXTURES: usize = 480;
+/// 视口外预取（建纹理）的最多张数
+const NEAR_MAX: usize = 360;
+
 
 pub struct Listing<'a> {
     pub dir: Option<&'a Path>,
@@ -85,6 +88,8 @@ pub enum BAction {
     /// 选中项变化（用于提前解码，回车即开）
     Selected(PathBuf),
     Want(Vec<ThumbReq>),
+    /// 整个文件夹的后台预热列表
+    Warm(Vec<ThumbReq>),
     /// 对一组文件（多选）执行菜单动作
     Batch(MenuAction, Vec<PathBuf>),
     /// 把文件拖到其他软件
@@ -134,9 +139,18 @@ pub struct Browser {
     cols: usize,
     page_rows: usize,
     last_want: Vec<PathBuf>,
+    /// 上次提交预热时的列表键（变了才重新提交）
+    warm_key: (u64, String, Kind, u64),
+    /// 纹理上限：随可见 + 预取数量调整
+    tex_budget: usize,
     history: Vec<PathBuf>,
     last_dir: Option<PathBuf>,
-    tree_children: HashMap<PathBuf, Vec<DirEntry>>,
+    /// 侧栏目录树：已读到的子文件夹（后台读，机械硬盘唤醒时界面不等）
+    tree_children: HashMap<PathBuf, std::sync::Arc<Vec<DirEntry>>>,
+    tree_pending: HashSet<PathBuf>,
+    tree_tx: crossbeam_channel::Sender<(PathBuf, Vec<DirEntry>)>,
+    tree_rx: crossbeam_channel::Receiver<(PathBuf, Vec<DirEntry>)>,
+    waker: crate::util::Waker,
     tree_open: HashSet<PathBuf>,
     tree_scroll: bool,
     places: Vec<Place>,
@@ -184,7 +198,8 @@ impl Browser {
         }
     }
 
-    pub fn new() -> Self {
+    pub fn new(waker: crate::util::Waker) -> Self {
+        let (tree_tx, tree_rx) = crossbeam_channel::unbounded();
         Self {
             selected: None,
             multi: HashSet::new(),
@@ -207,9 +222,15 @@ impl Browser {
             cols: 1,
             page_rows: 1,
             last_want: Vec::new(),
+            warm_key: (u64::MAX, String::new(), Kind::All, 0),
+            tex_budget: MAX_TEXTURES,
             history: Vec::new(),
             last_dir: None,
             tree_children: HashMap::new(),
+            tree_pending: HashSet::new(),
+            tree_tx,
+            tree_rx,
+            waker,
             tree_open: HashSet::new(),
             tree_scroll: false,
             places: known_places(),
@@ -248,13 +269,28 @@ impl Browser {
         }
     }
 
+    /// 收后台读好的目录树节点；有新的就返回 true（需要重画）
+    pub fn poll_tree(&mut self) -> bool {
+        let mut any = false;
+        while let Ok((p, d)) = self.tree_rx.try_recv() {
+            self.tree_pending.remove(&p);
+            self.tree_children.insert(p, std::sync::Arc::new(d));
+            any = true;
+        }
+        any
+    }
+
     pub fn back(&mut self) -> Option<PathBuf> {
         self.history.pop()
     }
 
-    pub fn on_thumb(&mut self, ctx: &egui::Context, path: PathBuf, img: Option<crate::decode::Rgba>, provisional: bool, duration: Option<f64>) {
+    pub fn on_thumb(&mut self, ctx: &egui::Context, d: crate::thumbs::ThumbDone) {
+        let crate::thumbs::ThumbDone { path, img, provisional, duration, warm } = d;
         if let Some(d) = duration {
             self.durations.insert(path.clone(), d);
+        }
+        if warm {
+            return;
         }
         if provisional && matches!(self.textures.get(&path), Some(Tex::Ready(_, _, false))) {
             return;
@@ -286,6 +322,7 @@ impl Browser {
     pub fn clear_thumbs(&mut self) {
         self.textures.clear();
         self.last_want.clear();
+        self.warm_key.0 = u64::MAX;
     }
 
     /// 看图时上一张 / 下一张是否跳过它（跟随浏览页当前的过滤）
@@ -659,17 +696,27 @@ impl Browser {
             }
         });
         if open {
-            let kids = self
-                .tree_children
-                .entry(path.to_path_buf())
-                .or_insert_with(|| {
-                    let mut d = crate::scan::enumerate_dir(path).map(|(_, d)| d).unwrap_or_default();
-                    d.sort_unstable_by(|a, b| crate::scan::natural_cmp(&a.name, &b.name));
-                    d
-                })
-                .clone();
-            for k in kids {
-                self.tree_node(ui, l, &k.path, &k.name, Icon::Grid, depth + 1, out);
+            match self.tree_children.get(path).cloned() {
+                Some(kids) => {
+                    for k in kids.iter() {
+                        self.tree_node(ui, l, &k.path, &k.name, Icon::Grid, depth + 1, out);
+                    }
+                }
+                None => {
+                    if self.tree_pending.insert(path.to_path_buf()) {
+                        let (p, tx, waker) = (path.to_path_buf(), self.tree_tx.clone(), self.waker.clone());
+                        std::thread::spawn(move || {
+                            let mut d = crate::scan::enumerate_dir(&p).map(|(_, d)| d).unwrap_or_default();
+                            d.sort_unstable_by(|a, b| crate::scan::natural_cmp(&a.name, &b.name));
+                            let _ = tx.send((p, d));
+                            waker.wake();
+                        });
+                    }
+                    ui.horizontal(|ui| {
+                        ui.add_space(indent + 44.0);
+                        ui.label(RichText::new("读取中…").font(font(12.0)).color(t::text3()));
+                    });
+                }
             }
         }
     }
@@ -828,40 +875,47 @@ impl Browser {
                     if let Item::File(i) = it
                         && self.needs_thumb(&l.files[i].path)
                     {
-                        want.push(req(&l.files[i]));
+                        want.push(req(&l.files[i], false));
                     }
                 }
             }
-            // 预取视口上下各两屏
-            let span = (r1 - r0).max(1) * 2;
+            // 预取视口上下各最多两屏（总数有上限，避免小缩略图 + 大屏时纹理过多）
+            let visible = (r1 - r0).max(1) * cols;
+            let span = ((r1 - r0).max(1) * 2).min((NEAR_MAX / (2 * cols)).max(1));
+            let mut near = 0;
             for r in (r1..(r1 + span).min(rows)).chain((r0.saturating_sub(span)..r0).rev()) {
                 for c in 0..cols {
-                    if let Some(&Item::File(i)) = self.items.get(r * cols + c)
-                        && self.needs_thumb(&l.files[i].path)
-                    {
-                        want_far.push(req(&l.files[i]));
+                    if let Some(&Item::File(i)) = self.items.get(r * cols + c) {
+                        near += 1;
+                        let p = &l.files[i].path;
+                        // 预取范围内的纹理也算“在用”，不被回收
+                        if let Some(Tex::Ready(_, used, _)) = self.textures.get_mut(p) {
+                            *used = self.frame;
+                        }
+                        if self.needs_thumb(p) {
+                            want_far.push(req(&l.files[i], false));
+                        }
                     }
                 }
             }
+            self.tex_budget = MAX_TEXTURES.max((visible + near) * 4 / 3 + 64);
         });
         let _ = ppp;
         want.extend(want_far);
-        // 剩下的整个文件夹也在后台排上（可见区域永远优先），之后滚到哪都是现成的
-        if want.len() < 3000 {
-            let have: HashSet<&Path> = want.iter().map(|r| r.path.as_path()).collect();
-            let rest: Vec<ThumbReq> = self
+        // 整个文件夹在后台预热进磁盘缓存（不回传图像），之后滚到哪都是现成的。列表变了才重排一次
+        if self.warm_key != self.items_key {
+            self.warm_key = self.items_key.clone();
+            let all: Vec<ThumbReq> = self
                 .items
                 .iter()
                 .filter_map(|&it| if let Item::File(i) = it { Some(&l.files[i]) } else { None })
-                .filter(|e| !have.contains(e.path.as_path()) && self.needs_thumb(&e.path))
-                .take(3000)
-                .map(req)
+                .filter(|e| self.needs_thumb(&e.path))
+                .map(|e| req(e, true))
                 .collect();
-            want.extend(rest);
+            out.push(BAction::Warm(all));
         }
-        let paths: Vec<PathBuf> = want.iter().map(|r| r.path.clone()).collect();
-        if paths != self.last_want {
-            self.last_want = paths;
+        if !want.iter().map(|r| &r.path).eq(self.last_want.iter()) {
+            self.last_want = want.iter().map(|r| r.path.clone()).collect();
             out.push(BAction::Want(want));
         }
     }
@@ -1199,7 +1253,7 @@ impl Browser {
     }
 
     fn gc_textures(&mut self) {
-        if self.textures.len() <= MAX_TEXTURES {
+        if self.textures.len() <= self.tex_budget {
             return;
         }
         let mut v: Vec<(u64, PathBuf)> = self
@@ -1209,7 +1263,7 @@ impl Browser {
             .filter(|(f, _)| *f + 2 < self.frame)
             .collect();
         v.sort_unstable_by_key(|x| x.0);
-        let excess = self.textures.len() - MAX_TEXTURES * 3 / 4;
+        let excess = self.textures.len() - self.tex_budget * 3 / 4;
         for (_, p) in v.into_iter().take(excess) {
             self.textures.remove(&p);
         }
@@ -1385,8 +1439,8 @@ impl Browser {
     }
 }
 
-fn req(e: &FileEntry) -> ThumbReq {
-    ThumbReq { path: e.path.clone(), modified: e.modified, size: e.size }
+fn req(e: &FileEntry, warm: bool) -> ThumbReq {
+    ThumbReq { path: e.path.clone(), modified: e.modified, size: e.size, warm }
 }
 
 fn single_line(text: &str, size: f32, color: Color32, max_w: f32) -> egui::text::LayoutJob {

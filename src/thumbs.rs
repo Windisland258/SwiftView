@@ -4,6 +4,8 @@
 //! 3. 编码为 JPEG 攒批写回 redb。
 //!
 //! UI 每帧把“可见区域缺的缩略图”整体替换进队列，滚动时旧请求自动作废。
+//! 可见区域以外的整个文件夹用“预热”请求（warm）：只生成并写进磁盘缓存，不把像素送回界面，
+//! 这样上万张图的文件夹也不会让界面不停地建纹理、丢纹理。
 
 use crate::decode::Rgba;
 use crate::store::{ThumbStore, thumb_key};
@@ -23,6 +25,8 @@ pub struct ThumbReq {
     pub path: PathBuf,
     pub modified: u64,
     pub size: u64,
+    /// 只预热磁盘缓存，不回传图像
+    pub warm: bool,
 }
 
 pub struct ThumbDone {
@@ -32,6 +36,8 @@ pub struct ThumbDone {
     pub provisional: bool,
     /// 视频时长（秒）
     pub duration: Option<f64>,
+    /// 预热请求完成（img 恒为 None）
+    pub warm: bool,
 }
 
 /// 同时读整张大图的线程数：机械硬盘上多路并发读会来回寻道，反而更慢
@@ -45,6 +51,8 @@ struct Queues {
     quick: VecDeque<ThumbReq>,
     /// 第二段：读整张图生成清晰缩略图
     slow: VecDeque<ThumbReq>,
+    /// 整个文件夹的预热（只在前两队都空、且在浏览页时做）
+    warm: VecDeque<ThumbReq>,
 }
 
 struct Shared {
@@ -54,6 +62,7 @@ struct Shared {
     /// 已做过第一段、还需要第二段的
     checked: Mutex<HashSet<PathBuf>>,
     reads: Mutex<u32>,
+    warm_active: std::sync::atomic::AtomicBool,
     #[cfg_attr(not(windows), allow(dead_code))]
     shell_hits: std::sync::atomic::AtomicU32,
     reads_cv: Condvar,
@@ -71,7 +80,7 @@ pub struct Thumbs {
 
 impl Thumbs {
     pub fn new(waker: Waker, budget_mb: u64, cache_dir: &str) -> Self {
-        let store = Arc::new(ThumbStore::open(cache_dir));
+        let store = Arc::new(ThumbStore::open_lazy(cache_dir));
         let (tx, rx) = unbounded();
         let (wtx, wrx) = unbounded::<(String, Vec<u8>)>();
         let shared = Arc::new(Shared {
@@ -80,6 +89,7 @@ impl Thumbs {
             inflight: Mutex::new(HashSet::new()),
             checked: Mutex::new(HashSet::new()),
             reads: Mutex::new(0),
+            warm_active: std::sync::atomic::AtomicBool::new(true),
             shell_hits: std::sync::atomic::AtomicU32::new(0),
             reads_cv: Condvar::new(),
             store: store.clone(),
@@ -93,6 +103,7 @@ impl Thumbs {
             std::thread::Builder::new()
                 .name("thumb-db".into())
                 .spawn(move || {
+                    store.open_now();
                     store.prune(budget_mb * 1_048_576);
                     let mut batch = Vec::new();
                     loop {
@@ -124,6 +135,26 @@ impl Thumbs {
             std::thread::Builder::new().name(format!("thumb-{i}")).spawn(move || worker(s)).expect("spawn thumb worker");
         }
         Self { shared, rx, store }
+    }
+
+    /// 换一批预热（整个文件夹，进文件夹 / 过滤变化时调用一次）
+    pub fn warm(&self, list: Vec<ThumbReq>) {
+        let mut q = self.shared.queue.lock();
+        q.warm = list.into_iter().map(|r| ThumbReq { warm: true, ..r }).collect();
+        let any = !q.warm.is_empty();
+        drop(q);
+        if any {
+            self.shared.cv.notify_all();
+        }
+    }
+
+    /// 只在浏览页预热；看图时停下，把硬盘让给当前图片
+    pub fn set_warm_active(&self, on: bool) {
+        use std::sync::atomic::Ordering;
+        if self.shared.warm_active.swap(on, Ordering::AcqRel) != on && on {
+            let _q = self.shared.queue.lock();
+            self.shared.cv.notify_all();
+        }
     }
 
     /// 用新的需求列表替换队列（按优先级排好，靠前的先做）
@@ -164,13 +195,24 @@ fn worker(s: Arc<Shared>) {
                 if let Some(r) = q.slow.pop_front() {
                     break (r, false);
                 }
+                if s.warm_active.load(std::sync::atomic::Ordering::Acquire)
+                    && let Some(r) = q.warm.pop_front()
+                {
+                    break (r, false);
+                }
                 s.cv.wait(&mut q);
             }
         };
         if !s.inflight.lock().insert(req.path.clone()) {
             continue;
         }
-        let done = if quick { quick_stage(&s, &req) } else { Some(full_stage(&s, &req)) };
+        let done = if req.warm {
+            Some(warm_stage(&s, &req))
+        } else if quick {
+            quick_stage(&s, &req)
+        } else {
+            Some(full_stage(&s, &req))
+        };
         s.inflight.lock().remove(&req.path);
         match done {
             Some(d) => {
@@ -191,6 +233,25 @@ fn is_jpeg_path(p: &Path) -> bool {
     p.extension().and_then(|e| e.to_str()).is_some_and(|e| ["jpg", "jpeg", "jpe", "jfif"].iter().any(|x| x.eq_ignore_ascii_case(e)))
 }
 
+/// 预热：磁盘缓存里没有就生成一份写进去；只回一个“完成”信号
+fn warm_stage(s: &Shared, r: &ThumbReq) -> ThumbDone {
+    let done = |duration| ThumbDone { path: r.path.clone(), img: None, provisional: false, duration, warm: true };
+    let key = thumb_key(&r.path, r.modified, r.size);
+    if s.store.contains(&key) {
+        return done(None);
+    }
+    let d = if crate::video::is_video_path(&r.path) {
+        video_thumb(s, r)
+    } else if let Some(d) = quick_stage(s, r)
+        && d.img.is_some()
+    {
+        d
+    } else {
+        full_stage(s, r)
+    };
+    done(d.duration)
+}
+
 /// 第一段：缓存 → 内嵌 MPF 大预览（直接是清晰版）→ EXIF 小缩略图（先顶上，返回 None 进第二段）
 fn quick_stage(s: &Shared, r: &ThumbReq) -> Option<ThumbDone> {
     if crate::video::is_video_path(&r.path) {
@@ -200,7 +261,7 @@ fn quick_stage(s: &Shared, r: &ThumbReq) -> Option<ThumbDone> {
     if let Some(jpg) = s.store.get(&key)
         && let Ok((img, _)) = crate::decode::jpeg::decode(&jpg)
     {
-        return Some(ThumbDone { path: r.path.clone(), img: Some(img), provisional: false, duration: None });
+        return Some(ThumbDone { path: r.path.clone(), img: Some(img), provisional: false, duration: None, warm: false });
     }
     let t0 = Instant::now();
     // Windows 资源管理器已经生成过的缩略图：不读原图
@@ -217,7 +278,7 @@ fn quick_stage(s: &Shared, r: &ThumbReq) -> Option<ThumbDone> {
         if n < 3 {
             log::info!("系统缩略图缓存命中：{} {:.0} ms", file_name(&r.path), t0.elapsed().as_secs_f32() * 1000.0);
         }
-        return Some(ThumbDone { path: r.path.clone(), img: Some(img), provisional: false, duration: None });
+        return Some(ThumbDone { path: r.path.clone(), img: Some(img), provisional: false, duration: None, warm: false });
     }
     if !is_jpeg_path(&r.path) || r.size < QUICK_MIN_BYTES {
         return Some(full_stage(s, r));
@@ -237,16 +298,17 @@ fn quick_stage(s: &Shared, r: &ThumbReq) -> Option<ThumbDone> {
             let _ = s.writes.send((key, jpg));
         }
         log::info!("缩略图用 MPF 预览：{} {:.0} ms", file_name(&r.path), t0.elapsed().as_secs_f32() * 1000.0);
-        return Some(ThumbDone { path: r.path.clone(), img: Some(img), provisional: false, duration: None });
+        return Some(ThumbDone { path: r.path.clone(), img: Some(img), provisional: false, duration: None, warm: false });
     }
     if emb.exif_thumb.is_none() {
         log::info!("{}：没有内嵌预览，需读整图", file_name(&r.path));
     }
-    if let Some(t) = &emb.exif_thumb
+    if !r.warm
+        && let Some(t) = &emb.exif_thumb
         && let Ok((img, _)) = crate::decode::jpeg::decode(t)
     {
         let img = crate::decode::orient::apply(img, emb.orientation);
-        let _ = s.tx.send(ThumbDone { path: r.path.clone(), img: Some(img), provisional: true, duration: None });
+        let _ = s.tx.send(ThumbDone { path: r.path.clone(), img: Some(img), provisional: true, duration: None, warm: false });
         s.waker.wake();
     }
     None
@@ -262,7 +324,7 @@ fn video_thumb(s: &Shared, r: &ThumbReq) -> ThumbDone {
     if let Some(jpg) = s.store.get(&key)
         && let Ok((img, _)) = crate::decode::jpeg::decode(&jpg)
     {
-        return ThumbDone { path: r.path.clone(), img: Some(img), provisional: false, duration };
+        return ThumbDone { path: r.path.clone(), img: Some(img), provisional: false, duration, warm: false };
     }
     #[cfg(windows)]
     {
@@ -275,11 +337,11 @@ fn video_thumb(s: &Shared, r: &ThumbReq) -> ThumbDone {
             if t0.elapsed().as_millis() > 300 {
                 log::info!("视频封面慢：{} {:.0} ms", file_name(&r.path), t0.elapsed().as_secs_f32() * 1000.0);
             }
-            return ThumbDone { path: r.path.clone(), img: Some(img), provisional: false, duration };
+            return ThumbDone { path: r.path.clone(), img: Some(img), provisional: false, duration, warm: false };
         }
         log::info!("视频封面取不到：{}", file_name(&r.path));
     }
-    ThumbDone { path: r.path.clone(), img: None, provisional: false, duration }
+    ThumbDone { path: r.path.clone(), img: None, provisional: false, duration, warm: false }
 }
 
 /// 第二段：读整张图生成清晰缩略图并写缓存
@@ -288,14 +350,14 @@ fn full_stage(s: &Shared, r: &ThumbReq) -> ThumbDone {
         return video_thumb(s, r);
     }
     let key = thumb_key(&r.path, r.modified, r.size);
-    let img = generate(s, &r.path);
+    let img = generate(s, &r.path, r.warm);
     if let Some(i) = &img
         && let Some(jpg) = encode_jpeg(i)
     {
         let _ = s.writes.send((key, jpg));
     }
     s.checked.lock().remove(&r.path);
-    ThumbDone { path: r.path.clone(), img, provisional: false, duration: None }
+    ThumbDone { path: r.path.clone(), img, provisional: false, duration: None, warm: false }
 }
 
 fn read_range(path: &Path, off: u64, len: usize) -> Option<Vec<u8>> {
@@ -317,12 +379,13 @@ fn fit(img: Rgba) -> Rgba {
     if img.width.max(img.height) > THUMB_PX { crate::decode::resample::box_downscale_to_fit(&img, THUMB_PX) } else { img }
 }
 
-/// 读整个文件；同一时刻最多 MAX_FULL_READS 路
-fn gated_read(s: &Shared, path: &Path) -> (Option<Vec<u8>>, Duration) {
+/// 读整个文件；同一时刻最多 MAX_FULL_READS 路。预热只在没有别的整图读取时才读（机械硬盘让给可见区域）
+fn gated_read(s: &Shared, path: &Path, warm: bool) -> (Option<Vec<u8>>, Duration) {
     let t = Instant::now();
+    let max = if warm { 1 } else { MAX_FULL_READS };
     {
         let mut n = s.reads.lock();
-        while *n >= MAX_FULL_READS {
+        while *n >= max {
             s.reads_cv.wait(&mut n);
         }
         *n += 1;
@@ -330,14 +393,14 @@ fn gated_read(s: &Shared, path: &Path) -> (Option<Vec<u8>>, Duration) {
     let wait = t.elapsed();
     let r = std::fs::read(path).ok();
     *s.reads.lock() -= 1;
-    s.reads_cv.notify_one();
+    s.reads_cv.notify_all();
     (r, wait)
 }
 
 #[cfg_attr(not(windows), allow(unused_labels, unused_variables))]
-fn generate(s: &Shared, path: &Path) -> Option<Rgba> {
+fn generate(s: &Shared, path: &Path, warm: bool) -> Option<Rgba> {
     let t0 = Instant::now();
-    let (data, wait) = gated_read(s, path);
+    let (data, wait) = gated_read(s, path, warm);
     let data = data?;
     let t_read = t0.elapsed() - wait;
     let is_jpeg = data.starts_with(&[0xFF, 0xD8, 0xFF]);

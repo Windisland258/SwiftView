@@ -179,13 +179,21 @@ impl Player {
     }
 }
 
-impl Drop for Player {
-    fn drop(&mut self) {
+impl Player {
+    /// 关掉并等线程退出，保证文件句柄已释放（删除 / 重命名 / 移动前用）
+    pub fn close_wait(mut self) {
         let _ = self.tx.send(Cmd::Stop);
-        // 等线程关掉 Media Engine，保证文件句柄已释放（之后才能删除 / 重命名）
         if let Some(t) = self.thread.take() {
             let _ = t.join();
         }
+    }
+}
+
+impl Drop for Player {
+    fn drop(&mut self) {
+        // 平时切换 / 退出视频不等：引擎可能正卡在机械硬盘上读数据，界面不能陪着等，线程收到 Stop 后自己收尾
+        let _ = self.tx.send(Cmd::Stop);
+        self.thread.take();
     }
 }
 
@@ -796,12 +804,21 @@ impl Preview {
     }
 }
 
-impl Drop for Preview {
-    fn drop(&mut self) {
+impl Preview {
+    /// 关掉并等线程退出（保证文件句柄已释放；删除 / 重命名 / 拖出前用）
+    pub fn close_wait(mut self) {
         let _ = self.tx.send(None);
         if let Some(t) = self.thread.take() {
             let _ = t.join();
         }
+    }
+}
+
+impl Drop for Preview {
+    fn drop(&mut self) {
+        // 不等：线程可能正卡在机械硬盘上读帧，界面线程不能陪着等。它收到 None 后自己退出。
+        let _ = self.tx.send(None);
+        self.thread.take();
     }
 }
 
