@@ -185,6 +185,27 @@ pub struct App {
     cmp_back: bool,
     /// 拖出结束后补一个松开鼠标事件给 egui（松开被系统拖放循环吃掉了）
     inject_release: bool,
+    /// 本程序自己拖出的文件（拖回自己窗口 = 内部移动）
+    own_drag: Option<(std::collections::HashSet<PathBuf>, Instant)>,
+    /// 外部拖入：正在悬停的文件
+    drop_hover: Option<Vec<PathBuf>>,
+    /// 已松手、等这一轮事件收齐再处理的文件，和松手时的位置 / 按键
+    pending_drop: Vec<PathBuf>,
+    drop_at: (Option<(f32, f32)>, (bool, bool)),
+    /// 系统文件操作（拖入 / 粘贴 / 删除文件夹）的结果
+    fop_tx: crossbeam_channel::Sender<FileOpDone>,
+    fop_rx: Receiver<FileOpDone>,
+    /// 新建文件夹后等重扫完成再进入重命名
+    rename_after_scan: Option<PathBuf>,
+    /// 粘贴图片写完后重扫
+    paste_rescan: bool,
+}
+
+struct FileOpDone {
+    kind: crate::shell::OpKind,
+    n: usize,
+    dest: Option<PathBuf>,
+    result: Result<bool, String>,
 }
 
 struct FwdHold {
@@ -219,6 +240,7 @@ impl App {
         cfg.apply_theme(false);
         let history = crate::history::History::load(cfg.history);
         let browser = Browser::new(waker.clone());
+        let (fop_tx, fop_rx) = crossbeam_channel::unbounded();
         Self {
             ops: Ops::new(waker.clone()),
             waker,
@@ -309,6 +331,14 @@ impl App {
             compare: None,
             cmp_back: false,
             inject_release: false,
+            own_drag: None,
+            drop_hover: None,
+            pending_drop: Vec::new(),
+            drop_at: (None, (false, false)),
+            fop_tx,
+            fop_rx,
+            rename_after_scan: None,
+            paste_rescan: false,
         }
     }
 
@@ -360,10 +390,14 @@ impl App {
     }
 
     fn go_home(&mut self) {
+        self.go_home_inner(true);
+    }
+
+    fn go_home_inner(&mut self, record: bool) {
         self.thumbs.warm(Vec::new());
         let prev = self.dir.take();
         if let Some(p) = prev {
-            self.browser.entered(Some(p), Path::new(""), true);
+            self.browser.entered(Some(p), Path::new(""), record);
         }
         self.screen = Screen::Browser;
         self.scan_rx = None;
@@ -1619,17 +1653,23 @@ impl App {
         }
     }
 
-    fn drag_out(&mut self, paths: Vec<PathBuf>) {
-        if paths.is_empty() {
-            return;
-        }
-        let hwnd = self.gfx.as_ref().and_then(|g| {
+    fn hwnd(&self) -> Option<isize> {
+        self.gfx.as_ref().and_then(|g| {
             use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
             match g.window.window_handle().ok()?.as_raw() {
                 RawWindowHandle::Win32(h) => Some(h.hwnd.get()),
                 _ => None,
             }
-        });
+        })
+    }
+
+    fn drag_out(&mut self, paths: Vec<PathBuf>) {
+        if paths.is_empty() {
+            return;
+        }
+        let hwnd = self.hwnd();
+        // 按住 Shift 开始拖 = 移动；默认复制，防止误拖走
+        let allow_move = self.mods.shift_key() || crate::shell::mods().1;
         for p in &paths {
             // 正在播放 / 扫帧的视频先放开，接收方才能读
             if self.scrub.as_ref().is_some_and(|s| &s.0 == p)
@@ -1638,15 +1678,272 @@ impl App {
                 pv.close_wait();
             }
         }
-        log::info!("拖出 {} 个文件", paths.len());
-        let r = crate::shell::drag_out(hwnd, &paths);
+        log::info!("拖出 {} 个文件（移动={}）", paths.len(), allow_move);
+        if allow_move {
+            for p in &paths {
+                self.release_file(p);
+            }
+        }
+        self.own_drag = Some((paths.iter().cloned().collect(), Instant::now()));
+        let r = crate::shell::drag_out(hwnd, &paths, allow_move);
         // 松开鼠标被系统拖放循环收走了：补一个给界面
         self.inject_release = true;
+        // 松手在自己窗口里：交给拖入处理（移到子文件夹），不提示“已拖出”
+        let inside = crate::shell::cursor_in(hwnd).is_some_and(|(x, y)| {
+            let w = self.gfx.as_ref().map(|g| g.window.inner_size()).unwrap_or_default();
+            x >= 0.0 && y >= 0.0 && x < w.width as f32 && y < w.height as f32
+        });
+        if allow_move && !inside {
+            self.rescan();
+        }
         match r {
+            Ok(_) if inside => {}
             Ok(true) => self.toast(if paths.len() == 1 { crate::i18n::tr("已拖出").into() } else { crate::tf!("已拖出 {0} 个文件", paths.len()) }),
             Ok(false) => {}
             Err(e) => self.toast(e),
         }
+        self.request_redraw();
+    }
+
+    // ───────────────────────── 资源管理器式操作：拖入 / 粘贴 / 新建 / 刷新 ─────────────────────────
+
+    /// 静默重扫当前文件夹（列表、选中项、滚动位置保持不变）
+    fn rescan(&mut self) {
+        if let Some(d) = self.dir.clone() {
+            self.quiet_rescan = true;
+            self.start_scan(d);
+        }
+    }
+
+    /// 拖入悬停：把鼠标位置和按键交给浏览页画提示
+    fn update_drop_view(&mut self) {
+        let Some(files) = &self.drop_hover else { return };
+        let ppp = self.gfx.as_ref().map_or(1.0, |g| g.window.scale_factor() as f32);
+        let pos = crate::shell::cursor_in(self.hwnd()).map(|(x, y)| egui::pos2(x / ppp, y / ppp));
+        let (c, s) = crate::shell::mods();
+        let v = crate::browser::DropView { pos, n: files.len(), ctrl: c, shift: s };
+        let changed = self.browser.drop.as_ref().is_none_or(|o| o.pos != v.pos || o.ctrl != v.ctrl || o.shift != v.shift || o.n != v.n);
+        if changed && self.screen == Screen::Browser {
+            self.browser.drop = Some(v);
+            self.request_redraw();
+        }
+    }
+
+    fn handle_drop(&mut self) {
+        let paths = std::mem::take(&mut self.pending_drop);
+        let (pos, (ctrl, shift)) = self.drop_at;
+        let internal = self.own_drag.take().is_some_and(|(set, t)| t.elapsed() < Duration::from_secs(5) && paths.iter().all(|p| set.contains(p)));
+        log::info!("拖入 {} 项（内部={internal}，Ctrl={ctrl}，Shift={shift}）", paths.len());
+        if self.screen != Screen::Browser || self.dir.is_none() {
+            if !internal && let Some(p) = paths.into_iter().next() {
+                self.open_path(p);
+            }
+            return;
+        }
+        let ppp = self.gfx.as_ref().map_or(1.0, |g| g.window.scale_factor() as f32);
+        let pt = pos.map(|(x, y)| egui::pos2(x / ppp, y / ppp));
+        match self.browser.drop_target(pt, self.dir.as_deref()) {
+            crate::browser::DropTarget::Open => {
+                if !internal && let Some(p) = paths.into_iter().next() {
+                    self.open_path(p);
+                }
+            }
+            crate::browser::DropTarget::Into(dest) => {
+                // 和资源管理器一样：自己窗口里拖 = 移动（Ctrl 复制）；从外面拖进来 = 复制（Shift 移动）
+                let mv = if internal { !ctrl } else { shift && !ctrl };
+                let srcs: Vec<PathBuf> = paths.into_iter().filter(|p| *p != dest && !dest.starts_with(p) && (p.parent() != Some(dest.as_path()) || (ctrl && !mv))).collect();
+                if srcs.is_empty() {
+                    if !internal {
+                        self.toast(crate::i18n::tr("已经在这个文件夹里"));
+                    }
+                    return;
+                }
+                let all_listed = srcs.iter().all(|p| self.files.iter().any(|e| &e.path == p));
+                if internal && all_listed {
+                    // 当前文件夹里的文件移到 / 复制到子文件夹：走自己的撤销栈
+                    self.move_to_dir(srcs, dest, !mv);
+                } else {
+                    if mv {
+                        for p in &srcs {
+                            self.release_file(p);
+                        }
+                    }
+                    self.start_file_op(if mv { crate::shell::OpKind::Move } else { crate::shell::OpKind::Copy }, srcs, Some(dest));
+                }
+            }
+        }
+    }
+
+    /// 系统复制 / 移动 / 删除（后台线程；进度框、重名询问由系统负责）
+    fn start_file_op(&mut self, kind: crate::shell::OpKind, srcs: Vec<PathBuf>, dest: Option<PathBuf>) {
+        let hwnd = self.hwnd();
+        let tx = self.fop_tx.clone();
+        let waker = self.waker.clone();
+        let n = srcs.len();
+        std::thread::Builder::new()
+            .name("shell-file-op".into())
+            .spawn(move || {
+                let result = crate::shell::file_op(hwnd, kind, &srcs, dest.as_deref());
+                let _ = tx.send(FileOpDone { kind, n, dest, result });
+                waker.wake();
+            })
+            .ok();
+        if kind != crate::shell::OpKind::Delete {
+            self.toast(crate::tf!("正在处理 {0} 项…", n));
+        }
+    }
+
+    fn on_file_op(&mut self, d: FileOpDone) {
+        use crate::shell::OpKind;
+        match d.result {
+            Ok(true) => {
+                let name = d.dest.as_deref().map(crate::browser::display_name).unwrap_or_default();
+                self.toast(match d.kind {
+                    OpKind::Copy => crate::tf!("已复制 {0} 项到「{1}」", d.n, name),
+                    OpKind::Move => crate::tf!("已移动 {0} 项到「{1}」", d.n, name),
+                    OpKind::Delete => crate::i18n::tr("已删除到回收站").to_string(),
+                });
+            }
+            Ok(false) => self.toast(crate::i18n::tr("已取消")),
+            Err(e) => self.toast(crate::tf!("操作失败：{0}", e)),
+        }
+        if self.screen == Screen::Browser {
+            self.rescan();
+        }
+        self.browser.forget_tree();
+    }
+
+    /// 当前文件夹里的一组文件移到 / 复制到另一个文件夹（可 Ctrl+Z 撤销）
+    fn move_to_dir(&mut self, paths: Vec<PathBuf>, dir: PathBuf, copy: bool) {
+        let idx = self.indices_desc(&paths);
+        if idx.is_empty() {
+            return;
+        }
+        let mut group = Vec::new();
+        let mut taken = std::collections::HashSet::new();
+        for i in idx {
+            let e = self.files[i].clone();
+            let Some(name) = e.path.file_name() else { continue };
+            let mut to = crate::ops::unique_dest(&dir, name);
+            let mut k = 1;
+            while taken.contains(&to) {
+                to = dir.join(format!("{} ({k})", name.to_string_lossy()));
+                k += 1;
+            }
+            taken.insert(to.clone());
+            if copy {
+                group.push(Action::CopyFile { from: e.path.clone(), to });
+            } else {
+                self.release_file(&e.path);
+                self.marks.rename(&e.path, &to);
+                self.history.rename(&e.path, &to);
+                group.push(Action::Moved { entry: e, index: i, to });
+                self.remove_at(i);
+            }
+        }
+        let n = group.len();
+        self.ops.submit(if n == 1 { group.pop().unwrap_or(Action::Group(Vec::new())) } else { Action::Group(group) });
+        if !copy {
+            self.browser.multi.clear();
+            self.browser.sel_ver += 1;
+        }
+        let dn = crate::browser::display_name(&dir);
+        self.toast(if copy { crate::tf!("已复制 {0} 项到 {1} · Ctrl+Z 撤销", n, dn) } else { crate::tf!("已移动 {0} 项到 {1} · Ctrl+Z 撤销", n, dn) });
+    }
+
+    fn cut_files(&mut self, paths: Vec<PathBuf>) {
+        match crate::shell::cut_files(&paths) {
+            Ok(()) => self.toast(crate::tf!("已剪切 {0} 项 · 到目标文件夹粘贴", paths.len())),
+            Err(e) => self.toast(e),
+        }
+    }
+
+    /// Ctrl+V：剪贴板里是文件 → 复制 / 移动进当前文件夹；是图片 → 存成 PNG
+    fn paste(&mut self) {
+        let Some(dir) = self.dir.clone() else { return };
+        if let Some((files, cut)) = crate::shell::clipboard_files()
+            && !files.is_empty()
+        {
+            if cut {
+                for p in &files {
+                    self.release_file(p);
+                }
+            }
+            self.start_file_op(if cut { crate::shell::OpKind::Move } else { crate::shell::OpKind::Copy }, files, Some(dir));
+            return;
+        }
+        let img = arboard::Clipboard::new().and_then(|mut c| c.get_image());
+        let Ok(img) = img else {
+            self.toast(crate::i18n::tr("剪贴板里没有文件或图片"));
+            return;
+        };
+        let (tx, rx) = crossbeam_channel::bounded(1);
+        let waker = self.waker.clone();
+        let name = format!("{} {}.png", crate::i18n::tr("粘贴的图片"), chrono::Local::now().format("%Y-%m-%d %H%M%S"));
+        let to = crate::ops::unique_dest(&dir, std::ffi::OsStr::new(&name));
+        let (w, h, bytes) = (img.width as u32, img.height as u32, img.bytes.into_owned());
+        std::thread::spawn(move || {
+            let r = (|| -> Result<String, String> {
+                let f = std::fs::File::create(&to).map_err(|e| e.to_string())?;
+                let mut enc = png::Encoder::new(std::io::BufWriter::new(f), w, h);
+                enc.set_color(png::ColorType::Rgba);
+                enc.set_depth(png::BitDepth::Eight);
+                let mut wr = enc.write_header().map_err(|e| e.to_string())?;
+                wr.write_image_data(&bytes).map_err(|e| e.to_string())?;
+                Ok(crate::tf!("已粘贴为 {0}", crate::browser::display_name(&to)))
+            })();
+            let _ = tx.send(r.map_err(|e| crate::tf!("粘贴失败：{0}", e)));
+            waker.wake();
+        });
+        self.clip_rx = Some(rx);
+        self.quiet_rescan = true;
+        // 写完后刷新：写盘很快，稍后的重扫由 clip 结果触发
+        self.paste_rescan = true;
+    }
+
+    /// Ctrl+Shift+N：建“新建文件夹”，然后直接重命名
+    fn new_folder(&mut self) {
+        let Some(dir) = self.dir.clone() else { return };
+        let base = crate::i18n::tr("新建文件夹");
+        let mut p = dir.join(base);
+        let mut k = 2;
+        while p.exists() {
+            p = dir.join(format!("{base} ({k})"));
+            k += 1;
+        }
+        match std::fs::create_dir(&p) {
+            Ok(()) => {
+                self.rename_after_scan = Some(p);
+                self.rescan();
+            }
+            Err(e) => self.toast(crate::tf!("新建文件夹失败：{0}", e)),
+        }
+    }
+
+    /// 测试用：SV_TEST_DROP 指向的文件出现时，按里面的内容模拟拖入
+    /// 第一行 "x y [ctrl] [shift] [hover]"（物理像素），后面每行一个路径
+    fn test_drop_hook(&mut self) {
+        let Some(f) = std::env::var_os("SV_TEST_DROP") else { return };
+        let Ok(text) = std::fs::read_to_string(&f) else { return };
+        let _ = std::fs::remove_file(&f);
+        let mut lines = text.lines();
+        let head: Vec<&str> = lines.next().unwrap_or_default().split_whitespace().collect();
+        let x = head.first().and_then(|v| v.parse().ok()).unwrap_or(0.0);
+        let y = head.get(1).and_then(|v| v.parse().ok()).unwrap_or(0.0);
+        let paths: Vec<PathBuf> = lines.filter(|l| !l.trim().is_empty()).map(PathBuf::from).collect();
+        if head.contains(&"hover") {
+            let ppp = self.gfx.as_ref().map_or(1.0, |g| g.window.scale_factor() as f32);
+            self.browser.drop = Some(crate::browser::DropView { pos: Some(egui::pos2(x / ppp, y / ppp)), n: paths.len(), ctrl: head.contains(&"ctrl"), shift: head.contains(&"shift") });
+            self.request_redraw();
+            return;
+        }
+        self.browser.drop = None;
+        if head.contains(&"internal") {
+            self.own_drag = Some((paths.iter().cloned().collect(), Instant::now()));
+        }
+        self.drop_at = (Some((x, y)), (head.contains(&"ctrl"), head.contains(&"shift")));
+        self.pending_drop = paths;
+        self.handle_drop();
         self.request_redraw();
     }
 
@@ -1925,7 +2222,7 @@ impl App {
         }
         let case_only = to.to_string_lossy().to_lowercase() == from.to_string_lossy().to_lowercase();
         if to.exists() && !case_only {
-            st.error = Some(crate::i18n::tr("已存在同名文件").into());
+            st.error = Some(if from.is_dir() { crate::i18n::tr("已存在同名文件夹").into() } else { crate::i18n::tr("已存在同名文件").into() });
             return;
         }
         let was_playing = self.video.as_ref().is_some_and(|v| v.path == from);
@@ -1961,6 +2258,10 @@ impl App {
         for e in self.files.iter_mut().filter(|e| e.path == from) {
             e.path = to.to_path_buf();
             e.name = name.clone();
+        }
+        for d in self.dirs.iter_mut().filter(|d| d.path == from) {
+            d.path = to.to_path_buf();
+            d.name = name.clone();
         }
         self.files_gen += 1;
         self.marks.rename(from, to);
@@ -2075,6 +2376,12 @@ impl App {
             MenuAction::Delete => {
                 if let Some(i) = idx {
                     self.delete_at(i);
+                } else if path.is_dir() {
+                    // 文件夹：交给系统（放不进回收站时系统会先问）
+                    if self.current.as_ref().is_some_and(|c| c.starts_with(&path)) {
+                        self.stop_video_inner(true);
+                    }
+                    self.start_file_op(crate::shell::OpKind::Delete, vec![path], None);
                 }
             }
             MenuAction::MoveTo(s) | MenuAction::CopyTo(s) => {
@@ -2095,6 +2402,17 @@ impl App {
             MenuAction::Pick => self.toggle_picks(vec![path]),
             MenuAction::Compare => self.enter_compare(vec![path]),
             MenuAction::CopyFiles => self.copy_files(vec![path]),
+            MenuAction::Cut => self.cut_files(vec![path]),
+            MenuAction::Properties => {
+                if let Err(e) = crate::shell::properties(self.hwnd(), &[path]) {
+                    self.toast(e);
+                }
+            }
+            MenuAction::OpenWith => {
+                if let Err(e) = crate::shell::open_with(self.hwnd(), &path) {
+                    self.toast(e);
+                }
+            }
         }
         self.request_redraw();
     }
@@ -2102,13 +2420,50 @@ impl App {
     fn on_browser_action(&mut self, a: BAction) {
         match a {
             BAction::Navigate(p) => self.browse_to(p, true),
-            BAction::Back => {
-                if let Some(p) = self.browser.back() {
+            BAction::Back | BAction::Forward => {
+                let cur = self.dir.clone();
+                let to = if matches!(a, BAction::Back) { self.browser.back(cur.as_deref()) } else { self.browser.forward(cur.as_deref()) };
+                if let Some(p) = to {
                     if p.as_os_str().is_empty() {
-                        self.go_home();
+                        self.go_home_inner(false);
                     } else {
                         self.browse_to(p, false);
                     }
+                }
+            }
+            BAction::Refresh => {
+                self.rescan();
+                self.toast(crate::i18n::tr("已刷新"));
+            }
+            BAction::NewFolder => self.new_folder(),
+            BAction::Paste => self.paste(),
+            BAction::Cut(paths) => self.cut_files(paths),
+            BAction::CopyPaths(paths) => {
+                let s = paths.iter().map(|p| p.display().to_string()).collect::<Vec<_>>().join("\r\n");
+                self.copy_text(s);
+            }
+            BAction::Properties(paths) => {
+                if let Err(e) = crate::shell::properties(self.hwnd(), &paths) {
+                    self.toast(e);
+                }
+            }
+            BAction::SetListView(on) => {
+                self.cfg.list_view = on;
+                self.cfg.save();
+                self.browser.resend_wants();
+                self.browser.reveal(self.browser.selected.clone());
+                self.request_redraw();
+            }
+            BAction::Toast(m) => self.toast(m),
+            BAction::GoTo(t) => {
+                let t = t.trim().trim_matches('"');
+                let p = PathBuf::from(t);
+                if p.is_dir() {
+                    self.browse_to(p, true);
+                } else if p.is_file() {
+                    self.open_path(p);
+                } else {
+                    self.toast(crate::tf!("找不到：{0}", t));
                 }
             }
             BAction::Home => self.go_home(),
@@ -2180,6 +2535,9 @@ impl App {
                 MenuAction::Pick => self.toggle_picks(paths),
                 MenuAction::Compare => self.enter_compare(paths),
                 MenuAction::CopyFiles => self.copy_files(paths),
+                MenuAction::Cut => self.cut_files(paths),
+                MenuAction::CopyPath => self.on_browser_action(BAction::CopyPaths(paths)),
+                MenuAction::Properties => self.on_browser_action(BAction::Properties(paths)),
                 a => {
                     if let Some(p) = paths.into_iter().next() {
                         self.do_menu(a, p, None);
@@ -2472,6 +2830,9 @@ impl App {
         while let Ok(out) = self.ops.rx.try_recv() {
             self.on_op_outcome(out);
         }
+        while let Ok(d) = self.fop_rx.try_recv() {
+            self.on_file_op(d);
+        }
         self.drain_thumbs();
         if let Some(rx) = &self.clip_rx
             && let Ok(r) = rx.try_recv()
@@ -2479,6 +2840,9 @@ impl App {
             self.clip_rx = None;
             match r {
                 Ok(m) | Err(m) => self.toast(m),
+            }
+            if std::mem::take(&mut self.paste_rescan) {
+                self.rescan();
             }
         }
         if let Some((p, rx)) = &self.meta_rx
@@ -2504,9 +2868,36 @@ impl App {
         if let Some(e) = &res.error {
             self.toast(crate::tf!("无法读取文件夹：{0}", e));
         }
+        // 刷新后内容没变：什么都不动（避免切回窗口时整个文件夹重新排缩略图队列）
+        let same = self.files.len() == res.entries.len()
+            && self.dirs.len() == res.dirs.len()
+            && self.files.iter().zip(&res.entries).all(|(a, b)| a.path == b.path && a.size == b.size && a.modified == b.modified)
+            && self.dirs.iter().zip(&res.dirs).all(|(a, b)| a.path == b.path);
+        if same && self.rename_after_scan.is_none() && (!self.files.is_empty() || !self.dirs.is_empty()) {
+            self.quiet_rescan = false;
+            self.request_redraw();
+            return;
+        }
         self.files = res.entries;
         self.dirs = res.dirs;
         self.files_gen += 1;
+        if let Some(p) = self.rename_after_scan.take() {
+            self.browser.reveal(Some(p.clone()));
+            self.start_rename(p);
+        }
+        // 选中的东西已经不在了（被外部删除 / 移走）
+        if self.screen == Screen::Browser
+            && let Some(sel) = &self.browser.selected
+            && !self.files.iter().any(|e| &e.path == sel)
+            && !self.dirs.iter().any(|d| &d.path == sel)
+        {
+            self.browser.selected = None;
+        }
+        if !self.browser.multi.is_empty() {
+            let have: std::collections::HashSet<&Path> = self.files.iter().map(|e| e.path.as_path()).collect();
+            self.browser.multi.retain(|p| have.contains(p.as_path()));
+            self.browser.sel_ver += 1;
+        }
         self.perf_scan = Some(crate::tf!("{0} 张 · 枚举 {1:.1} ms · 排序 {2:.1} ms", self.files.len(), res.enum_time.as_secs_f64() * 1000.0, res.sort_time.as_secs_f64() * 1000.0));
         match &self.current {
             Some(cur) => {
@@ -3007,7 +3398,7 @@ impl App {
         let cur_picked = self.current.as_ref().is_some_and(|p| self.marks.is_picked(p));
         let cur_marks: Vec<f64> = self.current.as_ref().filter(|_| is_video).map(|p| self.marks.markers(p).to_vec()).unwrap_or_default();
         perf_mark("图像上传");
-        let out = g.egui_ctx.run_ui(raw, |ui| {
+        let mut out = g.egui_ctx.run_ui(raw, |ui| {
             match screen {
                 Screen::Browser => {
                     b_actions = browser.ui(ui, &listing, cfg, &slots, modal);
@@ -3124,6 +3515,11 @@ impl App {
             wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost => {
                 gpu.resize(w, h);
                 g.window.request_redraw();
+                // 这一帧没画：纹理释放照做，再丢掉增量（否则调试版会断言）
+                for id in &out.textures_delta.free {
+                    g.egui_renderer.free_texture(id);
+                }
+                out.textures_delta.clear();
                 return;
             }
             other => {
@@ -3132,6 +3528,10 @@ impl App {
                     wgpu::CurrentSurfaceTexture::Occluded => "occluded",
                     _ => "other",
                 });
+                for id in &out.textures_delta.free {
+                    g.egui_renderer.free_texture(id);
+                }
+                out.textures_delta.clear();
                 return;
             }
         };
@@ -3184,6 +3584,7 @@ impl App {
         for id in &out.textures_delta.free {
             g.egui_renderer.free_texture(id);
         }
+        out.textures_delta.clear();
         if !g.window.is_visible().unwrap_or(true) {
             g.window.set_visible(true);
         }
@@ -3539,6 +3940,17 @@ impl App {
             return;
         }
         if self.screen == Screen::Browser {
+            // Ctrl+V 被 egui 当成文字粘贴吃掉了，粘贴文件在这里处理
+            if !popup
+                && !typing
+                && self.dir.is_some()
+                && let Some(ch) = crate::keymap::Chord::from_winit(code, ctrl, self.mods.shift_key(), alt)
+                && self.keymap.lookup(ch, crate::keymap::B) == Some(crate::keymap::Act::Paste)
+                && ctrl
+            {
+                self.paste();
+                return;
+            }
             // 浏览模式的按键大多由界面自己处理，这里只管全局键
             match code {
                 KeyCode::F11 => self.toggle_fullscreen(),
@@ -3736,13 +4148,38 @@ impl ApplicationHandler<UserEvent> for App {
                     }
                 }
             }
-            WindowEvent::DroppedFile(path) => self.open_path(path),
+            WindowEvent::HoveredFile(path) => {
+                self.drop_hover.get_or_insert_with(Vec::new).push(path);
+                self.update_drop_view();
+            }
+            WindowEvent::HoveredFileCancelled => {
+                self.drop_hover = None;
+                self.browser.drop = None;
+                self.request_redraw();
+            }
+            WindowEvent::DroppedFile(path) => {
+                if self.pending_drop.is_empty() {
+                    // 松手那一刻的位置和按键（拖放期间窗口收不到鼠标 / 键盘消息）
+                    let (c, s) = crate::shell::mods();
+                    let pos = crate::shell::cursor_in(self.hwnd()).or_else(|| (!cfg!(windows)).then_some((self.cursor.x, self.cursor.y)));
+                    self.drop_at = (pos, (c || self.mods.control_key(), s || self.mods.shift_key()));
+                }
+                self.pending_drop.push(path);
+                self.drop_hover = None;
+                self.browser.drop = None;
+            }
             WindowEvent::Moved(_) => {
                 self.track_window();
                 self.refresh_monitor_icc();
             }
             WindowEvent::ScaleFactorChanged { .. } => self.refresh_monitor_icc(),
-            WindowEvent::Focused(true) => self.refresh_monitor_icc(),
+            WindowEvent::Focused(true) => {
+                self.refresh_monitor_icc();
+                // 回到窗口时刷新一次（可能在资源管理器里增删了文件）
+                if self.screen == Screen::Browser && self.scan_rx.is_none() && self.drop_hover.is_none() {
+                    self.rescan();
+                }
+            }
             WindowEvent::Focused(false) => {
                 self.video_press = None;
                 self.finish_fwd_hold(false);
@@ -3771,7 +4208,18 @@ impl ApplicationHandler<UserEvent> for App {
             return;
         }
         self.tick_animation();
+        if !self.pending_drop.is_empty() {
+            self.handle_drop();
+        }
+        self.test_drop_hook();
         let now = Instant::now();
+        // 外部拖入悬停中：窗口收不到鼠标移动，定时自己取位置刷新提示
+        let drop_at = if self.drop_hover.is_some() {
+            self.update_drop_view();
+            Some(now + Duration::from_millis(40))
+        } else {
+            None
+        };
         if self.toast.as_ref().is_some_and(|t| t.until <= now) {
             self.toast = None;
             self.request_redraw();
@@ -3817,7 +4265,7 @@ impl ApplicationHandler<UserEvent> for App {
         if self.nav_alpha(now) > 0.0 && nav_at.is_none() && !self.nav_hover {
             self.request_redraw();
         }
-        let deadline = [self.toast.as_ref().map(|t| t.until), self.play.as_ref().map(|p| p.next), hide_at, loading_at, hold_at, nav_at]
+        let deadline = [self.toast.as_ref().map(|t| t.until), self.play.as_ref().map(|p| p.next), hide_at, loading_at, hold_at, nav_at, drop_at]
             .into_iter()
             .flatten()
             .min();

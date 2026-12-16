@@ -26,6 +26,12 @@ pub enum MenuAction {
     Compare,
     /// 复制文件本身（可在资源管理器 / 聊天软件里粘贴）
     CopyFiles,
+    /// 剪切（在资源管理器或本程序里粘贴 = 移动）
+    Cut,
+    /// 系统属性对话框
+    Properties,
+    /// 系统“打开方式”
+    OpenWith,
 }
 
 pub struct MenuCtx<'a> {
@@ -67,6 +73,29 @@ pub fn file_menu(ui: &mut Ui, c: &MenuCtx) -> Option<MenuAction> {
         if item(ui, crate::i18n::tr("加入收藏"), "") {
             out = Some(MenuAction::AddFavorite);
         }
+        use crate::keymap::Act;
+        let k = |a: Act| c.keymap.hint(a);
+        ui.separator();
+        if cfg!(windows) {
+            if item(ui, crate::i18n::tr("剪切"), &k(Act::Cut)) {
+                out = Some(MenuAction::Cut);
+            }
+            if item(ui, crate::i18n::tr("复制§文件夹"), "") {
+                out = Some(MenuAction::CopyFiles);
+            }
+        }
+        if item(ui, crate::i18n::tr("重命名"), &k(Act::Rename)) {
+            out = Some(MenuAction::Rename);
+        }
+        if item(ui, crate::i18n::tr("删除到回收站"), &k(Act::Delete)) {
+            out = Some(MenuAction::Delete);
+        }
+        if cfg!(windows) {
+            ui.separator();
+            if item(ui, crate::i18n::tr("属性"), &k(Act::Properties)) {
+                out = Some(MenuAction::Properties);
+            }
+        }
         return out;
     }
     if !c.in_viewer && item(ui, crate::i18n::tr("打开"), "Enter") {
@@ -95,10 +124,14 @@ pub fn file_menu(ui: &mut Ui, c: &MenuCtx) -> Option<MenuAction> {
     if item(ui, if c.is_video { crate::i18n::tr("复制当前画面") } else { crate::i18n::tr("复制图片") }, &k(Act::Copy)) {
         out = Some(MenuAction::CopyImage);
     }
+    if cfg!(windows) && !c.in_viewer && item(ui, crate::i18n::tr("剪切"), &k(Act::Cut)) {
+        out = Some(MenuAction::Cut);
+    }
     if cfg!(windows) && item(ui, crate::i18n::tr("复制文件"), "") {
         out = Some(MenuAction::CopyFiles);
     }
-    if item(ui, crate::i18n::tr("复制文件路径"), "") {
+    let hint = if c.in_viewer { String::new() } else { k(Act::CopyPath) };
+    if item(ui, crate::i18n::tr("复制文件路径"), &hint) {
         out = Some(MenuAction::CopyPath);
     }
     if item(ui, crate::i18n::tr("在资源管理器中显示"), "") {
@@ -124,6 +157,15 @@ pub fn file_menu(ui: &mut Ui, c: &MenuCtx) -> Option<MenuAction> {
         out = Some(MenuAction::Delete);
     }
     ui.separator();
+    if cfg!(windows) {
+        if item(ui, crate::i18n::tr("打开方式…"), "") {
+            out = Some(MenuAction::OpenWith);
+        }
+        let hint = if c.in_viewer { String::new() } else { k(Act::Properties) };
+        if item(ui, crate::i18n::tr("属性"), &hint) {
+            out = Some(MenuAction::Properties);
+        }
+    }
     if c.in_viewer && item(ui, crate::i18n::tr("浏览文件夹"), &k(Act::ToBrowser)) {
         out = Some(MenuAction::Browse);
     }
@@ -152,8 +194,14 @@ pub fn batch_menu(ui: &mut Ui, c: &MenuCtx, n: usize, can_compare: bool, all_pic
     if item(ui, if all_picked { crate::i18n::tr("取消精选") } else { crate::i18n::tr("全部精选") }, &k(Act::Pick)) {
         out = Some(MenuAction::Pick);
     }
+    if cfg!(windows) && item(ui, crate::i18n::tr("剪切"), &k(Act::Cut)) {
+        out = Some(MenuAction::Cut);
+    }
     if cfg!(windows) && item(ui, crate::i18n::tr("复制文件"), &k(Act::Copy)) {
         out = Some(MenuAction::CopyFiles);
+    }
+    if item(ui, crate::i18n::tr("复制文件路径"), &k(Act::CopyPath)) {
+        out = Some(MenuAction::CopyPath);
     }
     ui.separator();
     for (label, copy) in [(crate::i18n::tr("移动到"), false), (crate::i18n::tr("复制到"), true)] {
@@ -169,6 +217,59 @@ pub fn batch_menu(ui: &mut Ui, c: &MenuCtx, n: usize, can_compare: bool, all_pic
     }
     if item(ui, &crate::tf!("删除 {0} 项到回收站", n), &k(Act::Delete)) {
         out = Some(MenuAction::Delete);
+    }
+    if cfg!(windows) {
+        ui.separator();
+        if item(ui, crate::i18n::tr("属性"), &k(Act::Properties)) {
+            out = Some(MenuAction::Properties);
+        }
+    }
+    out
+}
+
+/// 空白处右键（浏览当前文件夹）
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum BgAction {
+    Paste,
+    NewFolder,
+    Refresh,
+    OpenInExplorer,
+    CopyPath,
+    SelectAll,
+    Properties,
+}
+
+pub fn background_menu(ui: &mut Ui, keymap: &crate::keymap::Keymap, can_paste: bool) -> Option<BgAction> {
+    ui.set_min_width(200.0);
+    ui.spacing_mut().item_spacing.y = 0.0;
+    use crate::keymap::Act;
+    let k = |a: Act| keymap.hint(a);
+    let mut out = None;
+    if cfg!(windows) || can_paste {
+        let r = ui.add_enabled_ui(can_paste, |ui| item(ui, crate::i18n::tr("粘贴"), &k(Act::Paste))).inner;
+        if r {
+            out = Some(BgAction::Paste);
+        }
+    }
+    if item(ui, crate::i18n::tr("新建文件夹"), &k(Act::NewFolder)) {
+        out = Some(BgAction::NewFolder);
+    }
+    ui.separator();
+    if item(ui, crate::i18n::tr("全选"), &k(Act::SelectAll)) {
+        out = Some(BgAction::SelectAll);
+    }
+    if item(ui, crate::i18n::tr("刷新"), &k(Act::Refresh)) {
+        out = Some(BgAction::Refresh);
+    }
+    ui.separator();
+    if item(ui, crate::i18n::tr("在资源管理器中打开"), "") {
+        out = Some(BgAction::OpenInExplorer);
+    }
+    if item(ui, crate::i18n::tr("复制文件夹路径"), "") {
+        out = Some(BgAction::CopyPath);
+    }
+    if cfg!(windows) && item(ui, crate::i18n::tr("属性"), &k(Act::Properties)) {
+        out = Some(BgAction::Properties);
     }
     out
 }
@@ -225,8 +326,8 @@ pub fn rename_dialog(ctx: &egui::Context, st: &mut RenameState) -> RenameOut {
             if st.first {
                 st.first = false;
                 r.response.request_focus();
-                // 默认只选中文件名主体，不含扩展名
-                let stem = st.text.rfind('.').unwrap_or(st.text.len());
+                // 默认只选中文件名主体，不含扩展名（文件夹全选）
+                let stem = if st.path.is_dir() { st.text.chars().count() } else { st.text[..st.text.rfind('.').unwrap_or(st.text.len())].chars().count() };
                 let range = egui::text::CCursorRange::two(egui::text::CCursor::new(0), egui::text::CCursor::new(stem));
                 r.state.cursor.set_char_range(Some(range));
                 r.state.store(ui.ctx(), r.response.id);

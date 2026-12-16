@@ -22,7 +22,7 @@ One portable exe. Huge photos open instantly; thumbnails, video, compare and cul
 - **Organizing**: one-key move / copy to folders 1–9, delete to Recycle Bin, everything undoable with Ctrl+Z; batch operations on multi-selection.
 - **Picks & Compare**: press P to flag picks and filter to picks only; compare 2–4 images side by side with synced zoom, pan and 1:1.
 - **Video**: Media Foundation hardware decoding, PotPlayer-style keys, frame stepping, hold → for 3× speed, screenshots with a timeline overlay, markers exported as Premiere CSV, lossless ffmpeg trimming, hover scrubbing on thumbnails.
-- **Works with other apps**: drag thumbnails straight into Premiere, Photoshop or chat apps; Ctrl+C on a multi-selection copies the files.
+- **Works like File Explorer**: thumbnail and details views, an editable address bar, back / forward / refresh; drag files out to Premiere, Photoshop, chat apps or Explorer, and drop files in from Explorer (copied into the current folder or a subfolder, Shift = move); cut / copy / paste files, new folder, rename / delete folders, Properties, Open with; Alt+← / Alt+→ jump up / down a folder level.
 - **Looks**: Light / Dark (eye-care) / Studio (video-editor style) / Custom (with your own background image) themes, all recolorable; every shortcut is customizable.
 - **History**: the home page lists recently opened folders and files, and videos resume where you left off. On by default; turn it off in Settings → General, which also wipes it.
 - **Three languages**: English / 日本語 / 中文, switchable live in Settings → General → Language.
@@ -44,15 +44,23 @@ One portable exe. Huge photos open instantly; thumbnails, video, compare and cul
 |---|---|
 | Move selection | Arrows / PgUp PgDn / Home End |
 | Open | Enter / double-click |
-| Parent / back | Backspace / Alt+← |
+| Up / down a folder level | Alt+← or Alt+↑ or Backspace / Alt+→ or Alt+↓ (enters the selected folder; with none selected, goes back down the way you came up) |
+| Back / forward | Mouse side buttons / top-bar buttons |
+| Type a path | Ctrl+L / F4 / click the empty part of the address bar |
+| Refresh / new folder | F5 / Ctrl+Shift+N |
+| Cut / copy / paste files | Ctrl+X / Ctrl+C / Ctrl+V (works with Explorer; an image on the clipboard is pasted as a PNG) |
+| Copy path / Properties | Ctrl+Shift+C / Alt+Enter |
+| Thumbnails / details view | Ctrl+Shift+2 / Ctrl+Shift+6 (click a column header to sort) |
+| Drop files from Explorer | Empty area = copy here, on a folder = copy into it; hold Shift = move; on the address bar = open |
+| Drag onto a subfolder inside the window | Move (hold Ctrl = copy), undo with Ctrl+Z |
 | Search | Ctrl+F (Esc clears) |
 | Thumbnail size | Ctrl+wheel / slider in the top bar |
 | Delete, sort into folders, rename, copy, undo | Same as the viewer (applies to the whole multi-selection; Ctrl+Z undoes the whole batch) |
 | Multi-select | Ctrl+click / Shift+click / Shift+arrows / Ctrl+A, Esc to clear |
 | Pick / unpick | P (also in viewer and compare) |
 | Compare 2–4 selected | C |
-| Copy files (multi-selection) | Ctrl+C, paste in Explorer or chat apps |
-| Drag to other apps | Drag a thumbnail out (Premiere, Photoshop, browser upload boxes, chat apps) |
+| Copy the image itself | Right-click → Copy image (Ctrl+C in the viewer) |
+| Drag to other apps | Drag a thumbnail out (Premiere, Photoshop, browser upload boxes, chat apps, Explorer); hold Shift while starting the drag to move |
 | Filter | Top bar: All / Images / Videos / Picks; next/previous in the viewer follows the filter |
 
 #### Compare

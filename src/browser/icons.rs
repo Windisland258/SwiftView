@@ -6,7 +6,10 @@ use egui::{Color32, CornerRadius, Painter, Pos2, Rect, Response, Sense, Shape, S
 #[derive(Clone, Copy, PartialEq)]
 pub enum Icon {
     Back,
+    Forward,
     Up,
+    Refresh,
+    List,
     Gear,
     Close,
     Max,
@@ -41,6 +44,28 @@ pub fn paint(p: &Painter, r: Rect, icon: Icon, color: Color32) {
     match icon {
         Icon::Back => {
             line(&[(9.5, 3.5), (5.0, 8.0), (9.5, 12.5)]);
+        }
+        Icon::Forward => {
+            line(&[(6.5, 3.5), (11.0, 8.0), (6.5, 12.5)]);
+        }
+        Icon::Refresh => {
+            // 大半个圆弧 + 右上箭头
+            let pts: Vec<Pos2> = (0..=20)
+                .map(|i| {
+                    let a = -0.35 + i as f32 / 20.0 * 5.2;
+                    c + vec2(a.cos(), a.sin()) * 4.8 * k
+                })
+                .collect();
+            p.add(Shape::line(pts, st));
+            let tip = c + vec2((-0.35f32).cos(), (-0.35f32).sin()) * 4.8 * k;
+            p.line_segment([tip, tip + vec2(0.2, -3.0) * k], st);
+            p.line_segment([tip, tip + vec2(-3.0, -0.6) * k], st);
+        }
+        Icon::List => {
+            for y in [4.5, 8.0, 11.5] {
+                p.circle_filled(at(3.6, y), 0.95 * k, color);
+                line(&[(6.2, y), (13.0, y)]);
+            }
         }
         Icon::Up => {
             line(&[(3.5, 9.5), (8.0, 5.0), (12.5, 9.5)]);

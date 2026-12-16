@@ -99,6 +99,36 @@ pub enum BAction {
     /// 主页“最近”里的文件 / 文件夹
     OpenPath(PathBuf),
     ClearHistory,
+    Forward,
+    Refresh,
+    NewFolder,
+    Paste,
+    Cut(Vec<PathBuf>),
+    CopyPaths(Vec<PathBuf>),
+    Properties(Vec<PathBuf>),
+    SetListView(bool),
+    Toast(String),
+    /// 地址栏里输入的路径
+    GoTo(String),
+}
+
+/// 外部拖入时浏览页的显示状态（由 App 每帧更新）
+#[derive(Clone, Debug)]
+pub struct DropView {
+    /// 鼠标位置（逻辑像素）；拿不到时为 None
+    pub pos: Option<egui::Pos2>,
+    pub n: usize,
+    pub ctrl: bool,
+    pub shift: bool,
+}
+
+/// 松手位置对应的动作
+#[derive(Clone, Debug, PartialEq)]
+pub enum DropTarget {
+    /// 打开（看图 / 进入文件夹）
+    Open,
+    /// 放进这个文件夹
+    Into(PathBuf),
 }
 
 #[derive(Default)]
@@ -184,6 +214,24 @@ pub struct Browser {
     pub scrub_want: Option<(PathBuf, usize)>,
     /// 自定义主题的背景图
     backdrop: Option<egui::TextureHandle>,
+    /// 前进栈
+    fwd: Vec<PathBuf>,
+    /// Alt+← 一路退上来时经过的最深路径；Alt+→ 沿着它再走回去
+    trail: Option<PathBuf>,
+    /// 地址栏编辑中的文字
+    addr: Option<String>,
+    addr_focus: bool,
+    /// 顶栏右侧控件的宽度（上一帧量的），地址栏据此留位置
+    right_w: f32,
+    /// 外部拖入中
+    pub drop: Option<DropView>,
+    /// 本帧可以放文件进去的位置（文件夹格子、侧栏文件夹）
+    drop_targets: Vec<(Rect, PathBuf)>,
+    top_rect: Rect,
+    /// 文件区域（拖入时整块高亮）
+    grid_rect: Rect,
+    /// 剪贴板里有没有文件（右键菜单打开时查一次）
+    can_paste: (u64, bool),
 }
 
 pub const SCRUB_SEGS: usize = 10;
@@ -260,6 +308,79 @@ impl Browser {
             logo: None,
             recent: Vec::new(),
             recent_gen: u64::MAX,
+            fwd: Vec::new(),
+            trail: None,
+            addr: None,
+            addr_focus: false,
+            right_w: 520.0,
+            drop: None,
+            drop_targets: Vec::new(),
+            top_rect: Rect::NOTHING,
+            grid_rect: Rect::NOTHING,
+            can_paste: (u64::MAX, false),
+        }
+    }
+
+    /// 松手位置 → 放到哪（pos 为逻辑像素）
+    pub fn drop_target(&self, pos: Option<egui::Pos2>, dir: Option<&Path>) -> DropTarget {
+        let Some(dir) = dir else { return DropTarget::Open };
+        if let Some(p) = pos {
+            if self.top_rect.contains(p) {
+                return DropTarget::Open;
+            }
+            if let Some((_, d)) = self.drop_targets.iter().rev().find(|(r, _)| r.contains(p)) {
+                return DropTarget::Into(d.clone());
+            }
+        }
+        DropTarget::Into(dir.to_path_buf())
+    }
+
+    /// 后退：返回要去的地方（空路径 = 主页），当前位置进前进栈
+    pub fn back(&mut self, cur: Option<&Path>) -> Option<PathBuf> {
+        let p = self.history.pop()?;
+        self.fwd.push(cur.map(Path::to_path_buf).unwrap_or_default());
+        Some(p)
+    }
+
+    pub fn forward(&mut self, cur: Option<&Path>) -> Option<PathBuf> {
+        let p = self.fwd.pop()?;
+        self.history.push(cur.map(Path::to_path_buf).unwrap_or_default());
+        Some(p)
+    }
+
+    /// 开始编辑地址栏
+    pub fn edit_address(&mut self, dir: Option<&Path>) {
+        self.addr = Some(dir.map(|d| d.display().to_string()).unwrap_or_default());
+        self.addr_focus = true;
+    }
+
+    /// 上一级（记住从哪个子文件夹上来，Alt+→ 能原路回去）
+    fn go_up(&mut self, l: &Listing, out: &mut Vec<BAction>) {
+        let Some(d) = l.dir else { return };
+        let t = match &self.trail {
+            Some(t) if t.starts_with(d) => t.clone(),
+            _ => d.to_path_buf(),
+        };
+        self.trail = Some(t);
+        out.push(d.parent().map_or(BAction::Home, |p| BAction::Navigate(p.to_path_buf())));
+    }
+
+    /// 下一级：选中的文件夹；没选文件夹时沿 Alt+← 的来路回去
+    fn go_down(&mut self, l: &Listing, out: &mut Vec<BAction>) {
+        if let Some(s) = &self.selected
+            && l.dirs.iter().any(|d| &d.path == s)
+        {
+            out.push(BAction::Navigate(s.clone()));
+            return;
+        }
+        let next = match (&self.trail, l.dir) {
+            (Some(t), Some(d)) => t.ancestors().find(|a| a.parent() == Some(d)).map(Path::to_path_buf),
+            (Some(t), None) => t.ancestors().last().map(Path::to_path_buf),
+            _ => None,
+        };
+        match next {
+            Some(p) => out.push(BAction::Navigate(p)),
+            None => out.push(BAction::Toast(crate::i18n::tr("先选中一个文件夹，再按 Alt+→ 进入").into())),
         }
     }
 
@@ -279,7 +400,9 @@ impl Browser {
             if self.history.len() > 64 {
                 self.history.remove(0);
             }
+            self.fwd.clear();
         }
+        self.addr = None;
         self.filter.clear();
         self.selected = None;
         self.multi.clear();
@@ -289,6 +412,15 @@ impl Browser {
         self.tree_scroll = true;
         for a in to.ancestors().skip(1) {
             self.tree_open.insert(a.to_path_buf());
+        }
+        // 从子文件夹退上来：选中刚才那个文件夹（和资源管理器一样），Alt+→ 就能原路进去
+        if let Some(t) = &self.trail {
+            if !to.as_os_str().is_empty() && t.starts_with(to) && t != to {
+                self.selected = t.ancestors().find(|a| a.parent() == Some(to)).map(Path::to_path_buf);
+                self.scroll_to_sel = true;
+            } else if !to.as_os_str().is_empty() && !t.starts_with(to) {
+                self.trail = None;
+            }
         }
     }
 
@@ -301,10 +433,6 @@ impl Browser {
             any = true;
         }
         any
-    }
-
-    pub fn back(&mut self) -> Option<PathBuf> {
-        self.history.pop()
     }
 
     pub fn on_thumb(&mut self, ctx: &egui::Context, d: crate::thumbs::ThumbDone) {
@@ -341,6 +469,12 @@ impl Browser {
             Some(Tex::Ready(t, _, _)) => Some(t.clone()),
             _ => None,
         }
+    }
+
+    /// 文件夹有增删：侧栏目录树重新读
+    pub fn forget_tree(&mut self) {
+        self.tree_children.clear();
+        self.tree_pending.clear();
     }
 
     pub fn forget_thumb(&mut self, path: &Path) {
@@ -462,6 +596,8 @@ impl Browser {
     pub fn ui(&mut self, root: &mut Ui, l: &Listing, cfg: &Config, slots: &[Option<String>; 9], modal: bool) -> Vec<BAction> {
         let ctx = &root.ctx().clone();
         self.frame += 1;
+        // 本帧开始时正在输入（地址栏 / 搜索框）：按 Enter 结束输入的那一帧不能再当“打开”
+        let typing = self.addr.is_some() || ctx.egui_wants_keyboard_input();
         self.scrub_want = None;
         let mut out = Vec::new();
         if let Some(tex) = self.backdrop.as_ref().filter(|_| t::palette().backdrop) {
@@ -479,6 +615,7 @@ impl Browser {
             self.items_key.0 = u64::MAX;
         }
         self.rebuild_items(l);
+        self.drop_targets.clear();
 
         self.top_bar(root, l, cfg, &mut out);
         self.status_bar(root, l);
@@ -488,11 +625,29 @@ impl Browser {
                 None => self.home(ui, cfg, &mut out),
                 Some(_) => {
                     self.filter_bar(ui, l, &mut out);
-                    self.grid(ui, l, cfg, slots, &mut out)
+                    self.background(ui, l, &mut out);
+                    if cfg.list_view {
+                        self.list(ui, l, slots, &mut out)
+                    } else {
+                        self.grid(ui, l, cfg, slots, &mut out)
+                    }
                 }
             }
         });
-        if !modal && !ctx.egui_wants_keyboard_input() && !egui::Popup::is_any_open(ctx) {
+        // 鼠标侧键：后退 / 前进
+        if !modal {
+            let (b, f) = ctx.input(|i| (i.pointer.button_pressed(egui::PointerButton::Extra1), i.pointer.button_pressed(egui::PointerButton::Extra2)));
+            if b {
+                out.push(BAction::Back);
+            }
+            if f {
+                out.push(BAction::Forward);
+            }
+        }
+        if self.drop.is_some() {
+            self.drop_overlay(ctx, l);
+        }
+        if !modal && !typing && !ctx.egui_wants_keyboard_input() && !egui::Popup::is_any_open(ctx) {
             self.keys(ctx, l, cfg, &mut out);
         } else if ctx.input(|i| i.key_pressed(Key::Escape)) && ctx.memory(|m| m.focused().is_some()) {
             // 搜索框里按 Esc：清空并退出输入
@@ -525,20 +680,31 @@ impl Browser {
                     ui.spacing_mut().item_spacing.x = 2.0;
                     let b = vec2(32.0, 32.0);
                     ui.add_enabled_ui(!self.history.is_empty(), |ui| {
-                        if icons::button(ui, Icon::Back, b, crate::i18n::tr("后退  Alt+←"), false).clicked() {
+                        if icons::button(ui, Icon::Back, b, crate::i18n::tr("后退（鼠标侧键）"), false).clicked() {
                             out.push(BAction::Back);
                         }
                     });
-                    let parent = l.dir.and_then(Path::parent);
+                    ui.add_enabled_ui(!self.fwd.is_empty(), |ui| {
+                        if icons::button(ui, Icon::Forward, b, crate::i18n::tr("前进（鼠标侧键）"), false).clicked() {
+                            out.push(BAction::Forward);
+                        }
+                    });
                     ui.add_enabled_ui(l.dir.is_some(), |ui| {
-                        if icons::button(ui, Icon::Up, b, crate::i18n::tr("上一级  Backspace"), false).clicked() {
-                            out.push(parent.map_or(BAction::Home, |p| BAction::Navigate(p.to_path_buf())));
+                        let tip = crate::tf!("上一级  {0}", l.keymap.hint(crate::keymap::Act::Up));
+                        if icons::button(ui, Icon::Up, b, &tip, false).clicked() {
+                            self.go_up(l, out);
+                        }
+                    });
+                    ui.add_enabled_ui(l.dir.is_some(), |ui| {
+                        let tip = crate::tf!("刷新  {0}", l.keymap.hint(crate::keymap::Act::Refresh));
+                        if icons::button(ui, Icon::Refresh, b, &tip, false).clicked() {
+                            out.push(BAction::Refresh);
                         }
                     });
                     ui.add_space(8.0);
-                    self.breadcrumb(ui, l, out);
+                    self.address_bar(ui, l, out);
 
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    let right = ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         ui.spacing_mut().item_spacing.x = 0.0;
                         let wb = vec2(46.0, TOP_H);
                         if icons::button(ui, Icon::Close, wb, "", true).clicked() {
@@ -560,9 +726,60 @@ impl Browser {
                             self.sort_and_size(ui, l, cfg, out);
                             self.search_box(ui);
                         }
+                        ui.min_rect().width()
                     });
+                    self.right_w = right.inner;
                 });
             });
+    }
+
+    /// 地址栏：平时是可点的路径（面包屑），点空白处 / Ctrl+L / F4 变成可输入的路径
+    fn address_bar(&mut self, ui: &mut Ui, l: &Listing, out: &mut Vec<BAction>) {
+        let w = (ui.available_width() - self.right_w - 18.0).clamp(140.0, 760.0);
+        let (rect, resp) = ui.allocate_exact_size(vec2(w, 32.0), Sense::click());
+        self.top_rect = rect;
+        let editing = self.addr.is_some();
+        let hover = resp.hovered() && !editing;
+        ui.painter().rect(
+            rect,
+            t::r_sm(),
+            if editing { t::bg() } else if hover { t::fill_hover() } else { t::fill_soft() },
+            if editing { egui::Stroke::new(1.0, t::with_alpha(t::accent(), 0.8)) } else { t::hairline() },
+            egui::StrokeKind::Inside,
+        );
+        let inner = rect.shrink2(vec2(8.0, 2.0));
+        let mut child = ui.new_child(egui::UiBuilder::new().max_rect(inner).layout(Layout::left_to_right(Align::Center)));
+        child.set_clip_rect(inner);
+        if let Some(text) = self.addr.as_mut() {
+            let id = Id::unique("address");
+            let te = egui::TextEdit::singleline(text).id(id).font(font(13.5)).frame(egui::Frame::NONE).desired_width(inner.width()).hint_text(crate::i18n::tr("输入路径后按 Enter"));
+            let r = child.add(te);
+            if self.addr_focus {
+                self.addr_focus = false;
+                r.request_focus();
+                if let Some(mut st) = egui::TextEdit::load_state(child.ctx(), id) {
+                    let n = text.chars().count();
+                    st.cursor.set_char_range(Some(egui::text::CCursorRange::two(egui::text::CCursor::new(0), egui::text::CCursor::new(n))));
+                    st.store(child.ctx(), id);
+                }
+            }
+            if r.lost_focus() {
+                let go = child.input(|i| i.key_pressed(Key::Enter));
+                let t = self.addr.take().unwrap_or_default();
+                if go && !t.trim().is_empty() {
+                    out.push(BAction::GoTo(t));
+                }
+            }
+        } else {
+            child.spacing_mut().item_spacing.x = 2.0;
+            self.breadcrumb(&mut child, l, out);
+            if resp.clicked() && l.dir.is_some() {
+                self.edit_address(l.dir);
+            }
+        }
+        if !editing {
+            resp.on_hover_text(crate::tf!("点击输入路径  {0}", l.keymap.hint(crate::keymap::Act::Address)));
+        }
     }
 
     fn breadcrumb(&mut self, ui: &mut Ui, l: &Listing, out: &mut Vec<BAction>) {
@@ -596,6 +813,28 @@ impl Browser {
     }
 
     fn sort_and_size(&mut self, ui: &mut Ui, l: &Listing, cfg: &Config, out: &mut Vec<BAction>) {
+        // 视图切换：缩略图 / 详细信息
+        let vb = vec2(30.0, 30.0);
+        let on = |ui: &mut Ui, r: &egui::Response| ui.painter().rect_stroke(r.rect.shrink(1.0), t::r_sm(), egui::Stroke::new(1.0, t::with_alpha(t::accent(), 0.7)), egui::StrokeKind::Inside);
+        let r = icons::button(ui, Icon::List, vb, &crate::tf!("详细信息  {0}", l.keymap.hint(crate::keymap::Act::ViewList)), false);
+        if cfg.list_view {
+            on(ui, &r);
+        }
+        if r.clicked() && !cfg.list_view {
+            out.push(BAction::SetListView(true));
+        }
+        let r = icons::button(ui, Icon::Grid, vb, &crate::tf!("缩略图  {0}", l.keymap.hint(crate::keymap::Act::ViewGrid)), false);
+        if !cfg.list_view {
+            on(ui, &r);
+        }
+        if r.clicked() && cfg.list_view {
+            out.push(BAction::SetListView(false));
+        }
+        ui.add_space(8.0);
+        if cfg.list_view {
+            self.sort_only(ui, l, out);
+            return;
+        }
         // 缩略图大小
         let mut size = cfg.thumb_size as f32;
         let s = ui
@@ -608,8 +847,11 @@ impl Browser {
         if s.changed() {
             out.push(BAction::ThumbSize(size.round() as u32));
         }
-        paint_icon(ui, Icon::Grid, 16.0, t::text3());
         ui.add_space(10.0);
+        self.sort_only(ui, l, out);
+    }
+
+    fn sort_only(&mut self, ui: &mut Ui, l: &Listing, out: &mut Vec<BAction>) {
         // 升降序
         let ic = if l.sort.ascending { Icon::SortAsc } else { Icon::SortDesc };
         if icons::button(ui, ic, vec2(30.0, 30.0), if l.sort.ascending { crate::i18n::tr("升序") } else { crate::i18n::tr("降序") }, false).clicked() {
@@ -668,7 +910,9 @@ impl Browser {
                         out.push(BAction::Home);
                     }
                     for p in &self.places {
-                        if row(ui, p.icon, &p.label, l.dir == Some(p.path.as_path()), 0.0).on_hover_text(p.path.display().to_string()).clicked() {
+                        let r = row(ui, p.icon, &p.label, l.dir == Some(p.path.as_path()), 0.0).on_hover_text(p.path.display().to_string());
+                        self.drop_targets.push((r.rect, p.path.clone()));
+                        if r.clicked() {
                             out.push(BAction::Navigate(p.path.clone()));
                         }
                     }
@@ -687,6 +931,7 @@ impl Browser {
                     for (i, f) in cfg.favorites.iter().enumerate() {
                         let p = Path::new(f);
                         let r = row(ui, Icon::Star, &display_name(p), l.dir == Some(p), 0.0).on_hover_text(f);
+                        self.drop_targets.push((r.rect, p.to_path_buf()));
                         if r.clicked() {
                             out.push(BAction::Navigate(p.to_path_buf()));
                         }
@@ -712,6 +957,7 @@ impl Browser {
         let indent = depth as f32 * 14.0;
         let current = l.dir == Some(path);
         let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 28.0), Sense::click());
+        self.drop_targets.push((rect.intersect(ui.clip_rect()), path.to_path_buf()));
         if current || resp.hovered() {
             ui.painter().rect_filled(rect, t::r_sm(), if current { t::with_alpha(t::accent(), 0.16) } else { t::fill_hover() });
         }
@@ -827,7 +1073,7 @@ impl Browser {
         let mut child = ui.new_child(egui::UiBuilder::new().max_rect(right).layout(Layout::right_to_left(Align::Center)));
         child.spacing_mut().item_spacing.x = 6.0;
         if self.multi.is_empty() {
-            child.label(RichText::new(crate::i18n::tr("Ctrl / Shift 单击多选  ·  拖到其他软件即可导入")).font(font(12.0)).color(t::text3()));
+            child.label(RichText::new(crate::i18n::tr("Ctrl / Shift 单击多选  ·  可直接拖进拖出")).font(font(12.0)).color(t::text3()));
         } else {
             let sum = self.sel_summary(l);
             let targets = &sum.targets;
@@ -856,7 +1102,8 @@ impl Browser {
 
     // ───────────────────────── 网格 ─────────────────────────
 
-    fn grid(&mut self, ui: &mut Ui, l: &Listing, cfg: &Config, slots: &[Option<String>; 9], out: &mut Vec<BAction>) {
+    /// 列表为空时的提示；返回 true = 空
+    fn empty_state(&mut self, ui: &mut Ui, l: &Listing, out: &mut Vec<BAction>) -> bool {
         if self.items.is_empty() {
             ui.centered_and_justified(|ui| {
                 let msg = if l.scanning {
@@ -876,6 +1123,50 @@ impl Browser {
                 self.last_want.clear();
                 out.push(BAction::Want(Vec::new()));
             }
+            return true;
+        }
+        false
+    }
+
+    /// 文件区域空白处：单击取消选择，右键 粘贴 / 新建文件夹 / 刷新…
+    fn background(&mut self, ui: &mut Ui, l: &Listing, out: &mut Vec<BAction>) {
+        let rect = ui.available_rect_before_wrap();
+        self.grid_rect = rect;
+        let r = ui.interact(rect, Id::unique("files-bg"), Sense::click());
+        if r.clicked() && !ui.input(|i| i.modifiers.command || i.modifiers.shift) {
+            self.multi.clear();
+            self.selected = None;
+            self.anchor = None;
+            self.sel_ver += 1;
+        }
+        let Some(dir) = l.dir else { return };
+        let frame = self.frame;
+        r.context_menu(|ui| {
+            if self.can_paste.0.wrapping_add(1) != frame {
+                self.can_paste.1 = crate::shell::clipboard_files().is_some_and(|(v, _)| !v.is_empty()) || arboard::Clipboard::new().and_then(|mut c| c.get_image()).is_ok();
+            }
+            self.can_paste.0 = frame;
+            if let Some(a) = menu::background_menu(ui, l.keymap, self.can_paste.1) {
+                use menu::BgAction as G;
+                match a {
+                    G::Paste => out.push(BAction::Paste),
+                    G::NewFolder => out.push(BAction::NewFolder),
+                    G::Refresh => out.push(BAction::Refresh),
+                    G::OpenInExplorer => menu::reveal(dir),
+                    G::CopyPath => out.push(BAction::CopyPaths(vec![dir.to_path_buf()])),
+                    G::Properties => out.push(BAction::Properties(vec![dir.to_path_buf()])),
+                    G::SelectAll => {
+                        self.multi = self.items.iter().filter_map(|&it| if let Item::File(i) = it { Some(l.files[i].path.clone()) } else { None }).collect();
+                        self.sel_ver += 1;
+                    }
+                }
+                ui.close();
+            }
+        });
+    }
+
+    fn grid(&mut self, ui: &mut Ui, l: &Listing, cfg: &Config, slots: &[Option<String>; 9], out: &mut Vec<BAction>) {
+        if self.empty_state(ui, l, out) {
             return;
         }
         let ts = cfg.thumb_size as f32;
@@ -980,6 +1271,9 @@ impl Browser {
     fn cell(&mut self, ui: &mut Ui, l: &Listing, it: Item, rect: Rect, ts: f32, selected: bool, slots: &[Option<String>; 9], out: &mut Vec<BAction>) {
         let path = self.item_path(l, it).to_path_buf();
         let resp = ui.interact(rect, Id::unique(("cell", &path)), Sense::click_and_drag());
+        if matches!(it, Item::Dir(_)) {
+            self.drop_targets.push((rect.intersect(ui.clip_rect()), path.clone()));
+        }
         let p = ui.painter();
         let in_multi = !self.multi.is_empty() && self.multi.contains(&path);
         if in_multi || (selected && self.multi.is_empty()) {
@@ -1089,6 +1383,12 @@ impl Browser {
         let gp = pos2(rect.center().x - galley.size().x / 2.0, area.bottom() + (LABEL_H + PAD - galley.size().y) / 2.0 - 1.0);
         ui.painter().galley(gp, galley, color);
 
+        self.interact(ui, l, it, &resp, path, in_multi, slots, out);
+    }
+
+    /// 格子 / 行共用的点击、多选、拖出、右键菜单
+    #[allow(clippy::too_many_arguments)]
+    fn interact(&mut self, ui: &Ui, l: &Listing, it: Item, resp: &egui::Response, path: PathBuf, in_multi: bool, slots: &[Option<String>; 9], out: &mut Vec<BAction>) {
         let is_dir = matches!(it, Item::Dir(_));
         let idx = match it {
             Item::File(i) => Some(i),
@@ -1162,6 +1462,193 @@ impl Browser {
         });
     }
 
+    // ───────────────────────── 详细信息列表 ─────────────────────────
+
+    fn list(&mut self, ui: &mut Ui, l: &Listing, slots: &[Option<String>; 9], out: &mut Vec<BAction>) {
+        if self.empty_state(ui, l, out) {
+            return;
+        }
+        const ROW_H: f32 = 30.0;
+        let w = ui.available_width() - 8.0;
+        let show_type = w > 620.0;
+        // 列：图标 | 名称 | 修改日期 | 类型 | 大小
+        let size_w = 90.0;
+        let type_w = if show_type { 110.0 } else { 0.0 };
+        let date_w = 140.0;
+        let name_x = 40.0;
+        let size_r = w - 12.0;
+        let type_x = size_r - size_w - type_w;
+        let date_x = type_x - date_w - 8.0;
+        let name_w = (date_x - name_x - 16.0).max(60.0);
+
+        // 表头：点击排序
+        let (head, _) = ui.allocate_exact_size(vec2(w, 28.0), Sense::hover());
+        let p = ui.painter().clone();
+        p.hline(head.x_range(), head.bottom() - 0.5, t::hairline());
+        let mut col = |x: f32, cw: f32, label: &str, key: Option<SortKey>, right: bool| {
+            let r = Rect::from_min_size(pos2(head.left() + x - 6.0, head.top()), vec2(cw + 12.0, head.height()));
+            let resp = ui.interact(r, Id::unique(("col", label)), if key.is_some() { Sense::click() } else { Sense::hover() });
+            let active = key == Some(l.sort.key);
+            if resp.hovered() && key.is_some() {
+                p.rect_filled(r.shrink2(vec2(0.0, 3.0)), t::r_sm(), t::fill_hover());
+            }
+            let g = p.layout_no_wrap(label.to_string(), font(12.0), if active { t::text() } else { t::text3() });
+            let gx = if right { r.right() - 6.0 - g.size().x } else { r.left() + 6.0 };
+            let gw = g.size().x;
+            p.galley(pos2(gx, r.center().y - g.size().y / 2.0), g, t::text3());
+            if active {
+                let ax = if right { gx - 12.0 } else { gx + gw + 4.0 };
+                let ic = if l.sort.ascending { Icon::Up } else { Icon::ChevronDown };
+                icons::paint(&p, Rect::from_center_size(pos2(ax + 4.0, r.center().y), Vec2::splat(10.0)), ic, t::accent());
+            }
+            if let Some(k) = key
+                && resp.clicked()
+            {
+                let asc = if active { !l.sort.ascending } else { k == SortKey::Name };
+                out.push(BAction::Sort(SortSpec { key: k, ascending: asc }));
+            }
+        };
+        col(name_x, name_w, crate::i18n::tr("名称"), Some(SortKey::Name), false);
+        col(date_x, date_w, crate::i18n::tr("修改日期"), Some(SortKey::Modified), false);
+        if show_type {
+            col(type_x, type_w, crate::i18n::tr("类型"), None, false);
+        }
+        col(size_r - size_w, size_w, crate::i18n::tr("大小"), Some(SortKey::Size), true);
+        ui.add_space(2.0);
+
+        let rows = self.items.len();
+        self.cols = 1;
+        self.page_rows = ((ui.available_height() / ROW_H).floor() as usize).max(1);
+        let mut sa = egui::ScrollArea::vertical().id_salt("list").auto_shrink([false, false]);
+        if self.reset_scroll {
+            self.reset_scroll = false;
+            sa = sa.vertical_scroll_offset(0.0);
+        }
+        let sel = self.sel_pos(l);
+        let mut want: Vec<ThumbReq> = Vec::new();
+        sa.show_viewport(ui, |ui, vp| {
+            ui.set_height(rows as f32 * ROW_H);
+            let origin = ui.max_rect().min;
+            let r0 = (vp.min.y / ROW_H).floor().max(0.0) as usize;
+            let r1 = ((vp.max.y / ROW_H).ceil() as usize).min(rows);
+            if self.scroll_to_sel {
+                self.scroll_to_sel = false;
+                if let Some(k) = sel {
+                    ui.scroll_to_rect(Rect::from_min_size(origin + vec2(0.0, k as f32 * ROW_H), vec2(10.0, ROW_H)), None);
+                }
+            }
+            for k in r0..r1 {
+                let it = self.items[k];
+                let rect = Rect::from_min_size(origin + vec2(0.0, k as f32 * ROW_H), vec2(w, ROW_H - 2.0));
+                let path = self.item_path(l, it).to_path_buf();
+                let resp = ui.interact(rect, Id::unique(("row", &path)), Sense::click_and_drag());
+                let in_multi = !self.multi.is_empty() && self.multi.contains(&path);
+                let selected = Some(k) == sel;
+                let p = ui.painter();
+                if in_multi || (selected && self.multi.is_empty()) {
+                    p.rect_filled(rect, t::r_sm(), t::with_alpha(t::accent(), 0.16));
+                } else if selected {
+                    p.rect_stroke(rect.shrink(0.5), t::r_sm(), egui::Stroke::new(1.0, t::with_alpha(t::accent(), 0.5)), egui::StrokeKind::Inside);
+                } else if resp.hovered() {
+                    p.rect_filled(rect, t::r_sm(), t::fill_hover());
+                }
+                let ic = Rect::from_center_size(pos2(rect.left() + 20.0, rect.center().y), Vec2::splat(22.0));
+                let y = rect.center().y;
+                let text_c = if selected || in_multi { t::text() } else { t::text2() };
+                let cell_text = |x: f32, cw: f32, s: &str, c: Color32, right: bool| {
+                    let g = ui.painter().layout_job(single_line(s, 12.5, c, cw));
+                    let gx = if right { rect.left() + x + cw - g.size().x } else { rect.left() + x };
+                    ui.painter().galley(pos2(gx, y - g.size().y / 2.0), g, c);
+                };
+                match it {
+                    Item::Dir(i) => {
+                        self.drop_targets.push((rect.intersect(ui.clip_rect()), path.clone()));
+                        icons::folder(p, ic.shrink(1.0), 1.0);
+                        cell_text(name_x, name_w, &l.dirs[i].name, text_c, false);
+                        if show_type {
+                            cell_text(type_x, type_w, crate::i18n::tr("文件夹"), t::text3(), false);
+                        }
+                    }
+                    Item::File(i) => {
+                        let e = &l.files[i];
+                        let video = crate::video::is_video_path(&e.path);
+                        match self.textures.get_mut(&e.path) {
+                            Some(Tex::Ready(tex, used, _)) => {
+                                *used = self.frame;
+                                let sz = tex.resolution_vec2();
+                                let kk = (ic.width() / sz.x).min(ic.height() / sz.y);
+                                egui::Image::new((tex.id(), sz)).corner_radius(CornerRadius::same(3)).paint_at(ui, Rect::from_center_size(ic.center(), sz * kk));
+                            }
+                            _ => icons::paint(p, ic.shrink(3.0), if video { Icon::Film } else { Icon::Picture }, t::text3()),
+                        }
+                        if self.needs_thumb(&e.path) {
+                            want.push(req(e, false));
+                        }
+                        if l.marks.is_picked(&e.path) {
+                            icons::flag_badge(ui.painter(), ic.right_top() + vec2(-2.0, 3.0), 5.5);
+                        }
+                        cell_text(name_x, name_w, &e.name, text_c, false);
+                        cell_text(date_x, date_w, &crate::util::format_filetime(e.modified), t::text3(), false);
+                        if show_type {
+                            let ext = e.path.extension().map(|x| x.to_string_lossy().to_uppercase()).unwrap_or_default();
+                            let kind = if video { crate::tf!("{0} 视频", ext) } else { crate::tf!("{0} 图片", ext) };
+                            cell_text(type_x, type_w, &kind, t::text3(), false);
+                        }
+                        let dur = if video { self.durations.get(&e.path).map(|d| format!("{}  ·  ", crate::video::format_time(*d))) } else { None };
+                        cell_text(size_r - size_w - 60.0, size_w + 60.0, &format!("{}{}", dur.unwrap_or_default(), crate::util::format_size(e.size)), t::text3(), true);
+                    }
+                }
+                self.interact(ui, l, it, &resp, path, in_multi, slots, out);
+            }
+        });
+        if !want.iter().map(|r| &r.path).eq(self.last_want.iter()) {
+            self.last_want = want.iter().map(|r| r.path.clone()).collect();
+            out.push(BAction::Want(want));
+        }
+    }
+
+    // ───────────────────────── 拖入提示 ─────────────────────────
+
+    fn drop_overlay(&mut self, ctx: &egui::Context, l: &Listing) {
+        let Some(d) = self.drop.clone() else { return };
+        let target = self.drop_target(d.pos, l.dir);
+        let p = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, Id::unique("drop-overlay")));
+        let full = ctx.content_rect();
+        let accent = t::accent();
+        let hl = |r: Rect| {
+            p.rect_filled(r, t::r_md(), t::with_alpha(accent, 0.12));
+            p.rect_stroke(r, t::r_md(), egui::Stroke::new(2.0, accent), egui::StrokeKind::Inside);
+        };
+        match &target {
+            DropTarget::Open => hl(if l.dir.is_some() { self.top_rect.expand(2.0) } else { full.shrink(6.0) }),
+            DropTarget::Into(dest) => {
+                let cell = d.pos.and_then(|pos| self.drop_targets.iter().rev().find(|(r, q)| q == dest && r.contains(pos))).map(|x| x.0);
+                hl(cell.unwrap_or(self.grid_rect.shrink(2.0)));
+            }
+        }
+        let mv = d.shift && !d.ctrl;
+        let (title, sub) = match &target {
+            DropTarget::Open => (crate::i18n::tr("松开以打开").to_string(), String::new()),
+            DropTarget::Into(dest) => (
+                if mv { crate::tf!("移动 {0} 项到「{1}」", d.n, display_name(dest)) } else { crate::tf!("复制 {0} 项到「{1}」", d.n, display_name(dest)) },
+                crate::i18n::tr("按住 Shift = 移动  ·  拖到地址栏 = 打开").to_string(),
+            ),
+        };
+        let g1 = p.layout_no_wrap(title, font(14.0), t::text());
+        let g2 = (!sub.is_empty()).then(|| p.layout_no_wrap(sub, font(12.0), t::text3()));
+        let w = g1.size().x.max(g2.as_ref().map_or(0.0, |g| g.size().x)) + 40.0;
+        let h = 22.0 + g1.size().y + g2.as_ref().map_or(0.0, |g| g.size().y + 4.0);
+        let r = Rect::from_center_size(pos2(full.center().x, full.bottom() - 40.0 - h / 2.0), vec2(w, h));
+        p.add(egui::Shape::Rect(egui::epaint::RectShape::filled(r.translate(vec2(0.0, 4.0)), CornerRadius::same(12), Color32::from_black_alpha(60)).with_blur_width(16.0)));
+        p.rect(r, CornerRadius::same(12), t::dialog(), egui::Stroke::new(1.0, t::with_alpha(accent, 0.6)), egui::StrokeKind::Inside);
+        let mut y = r.top() + 11.0;
+        p.galley(pos2(r.center().x - g1.size().x / 2.0, y), g1.clone(), t::text());
+        y += g1.size().y + 4.0;
+        if let Some(g) = g2 {
+            p.galley(pos2(r.center().x - g.size().x / 2.0, y), g, t::text3());
+        }
+    }
+
     /// 还没有缩略图，或只有临时低清图
     fn needs_thumb(&self, p: &Path) -> bool {
         !matches!(self.textures.get(p), Some(Tex::Ready(_, _, false) | Tex::Failed))
@@ -1201,20 +1688,56 @@ impl Browser {
                 && let Some(a) = l.keymap.lookup(ch, crate::keymap::B)
             {
                 use crate::keymap::Act as A;
+                let cur_dir = cur.and_then(|k| if let Item::Dir(i) = self.items[k] { Some(l.dirs[i].path.clone()) } else { None }).filter(|_| self.multi.is_empty());
+                // 选中的文件（多选）或文件夹
+                let picked = || -> Vec<PathBuf> {
+                    match &cur_dir {
+                        Some(d) => vec![d.clone()],
+                        None => self.targets(l),
+                    }
+                };
                 match a {
                     A::Back => out.push(BAction::Back),
-                    A::Up => match l.dir.and_then(Path::parent) {
-                        Some(p) => out.push(BAction::Navigate(p.to_path_buf())),
-                        None if l.dir.is_some() => out.push(BAction::Home),
-                        None => {}
-                    },
+                    A::Forward => out.push(BAction::Forward),
+                    A::Up => self.go_up(l, out),
+                    A::Down => self.go_down(l, out),
+                    A::Address => self.edit_address(l.dir),
+                    A::Refresh => out.push(BAction::Refresh),
+                    A::NewFolder if l.dir.is_some() => out.push(BAction::NewFolder),
+                    A::Paste if l.dir.is_some() => out.push(BAction::Paste),
+                    A::ViewGrid => out.push(BAction::SetListView(false)),
+                    A::ViewList => out.push(BAction::SetListView(true)),
+                    A::CopyPath | A::Cut | A::Properties => {
+                        let mut v = picked();
+                        if v.is_empty() && a == A::Properties
+                            && let Some(d) = l.dir
+                        {
+                            v.push(d.to_path_buf());
+                        }
+                        if !v.is_empty() {
+                            out.push(match a {
+                                A::CopyPath => BAction::CopyPaths(v),
+                                A::Cut => BAction::Cut(v),
+                                _ => BAction::Properties(v),
+                            });
+                        }
+                    }
                     A::Search => self.focus_search = true,
                     A::Undo => out.push(BAction::Undo),
+                    A::Delete | A::DeleteX if cur_dir.is_some() && (a == A::Delete || cfg.delete_with_x) => {
+                        out.push(BAction::Menu(MenuAction::Delete, cur_dir.clone().unwrap_or_default(), None));
+                    }
                     A::Delete => self.multi_action(l, cur, MenuAction::Delete, out),
                     A::DeleteX if cfg.delete_with_x => self.multi_action(l, cur, MenuAction::Delete, out),
+                    A::Rename if cur_dir.is_some() => out.push(BAction::Menu(MenuAction::Rename, cur_dir.clone().unwrap_or_default(), None)),
                     A::Rename => self.file_action(l, cur, MenuAction::Rename, out),
-                    A::Copy if self.multi.len() > 1 => out.push(BAction::Batch(MenuAction::CopyFiles, self.targets(l))),
-                    A::Copy => self.file_action(l, cur, MenuAction::CopyImage, out),
+                    // 浏览页里 Ctrl+C 复制文件本身（可以直接在资源管理器里粘贴）；看图时复制的是图片
+                    A::Copy => {
+                        let v = picked();
+                        if !v.is_empty() {
+                            out.push(BAction::Batch(MenuAction::CopyFiles, v));
+                        }
+                    }
                     A::Settings => out.push(BAction::Settings),
                     A::Help => out.push(BAction::Help),
                     A::Pick => {

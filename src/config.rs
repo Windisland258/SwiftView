@@ -67,6 +67,8 @@ pub struct Config {
     pub upscale_max: f32,
     /// 看图时显示关闭按钮和左右翻页箭头（鼠标静止自动隐藏）
     pub nav_buttons: bool,
+    /// 浏览模式用“详细信息”列表（false = 缩略图网格）
+    pub list_view: bool,
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq)]
@@ -112,6 +114,7 @@ impl Default for Config {
             lang: String::new(),
             upscale_max: 3.0,
             nav_buttons: true,
+            list_view: false,
         }
     }
 }

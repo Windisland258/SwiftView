@@ -541,3 +541,60 @@ Windows 不支持这种视频格式或编码	Windows はこの動画形式また
 循环播放：开 (L)	ループ再生：オン (L)	Loop: on (L)
 循环播放：关 (L)	ループ再生：オフ (L)	Loop: off (L)
 恢复原速 (Z)	通常速度に戻す (Z)	Normal speed (Z)
+复制（浏览：文件 · 看图：图片）	コピー（一覧：ファイル · 表示：画像）	Copy (browser: files · viewer: image)
+Ctrl / Shift 单击多选  ·  可直接拖进拖出	Ctrl / Shift + クリックで複数選択  ·  ドラッグで出し入れ可能	Ctrl / Shift + click to multi-select  ·  Drag files in and out
+{0} 图片	{0} 画像	{0} image
+{0} 视频	{0} 動画	{0} video
+上一级  {0}	上の階層へ  {0}	Up one level  {0}
+修改日期	更新日時	Date modified
+先选中一个文件夹，再按 Alt+→ 进入	フォルダーを選択してから Alt+→ で開きます	Select a folder first, then press Alt+→ to enter it
+刷新	最新の情報に更新	Refresh
+刷新  {0}	最新の情報に更新  {0}	Refresh  {0}
+前进（鼠标侧键）	進む（マウスのサイドボタン）	Forward (mouse side button)
+后退（鼠标侧键）	戻る（マウスのサイドボタン）	Back (mouse side button)
+剪切	切り取り	Cut
+剪切文件	ファイルを切り取り	Cut files
+剪贴板里没有文件或图片	クリップボードにファイルや画像がありません	Nothing to paste (no files or image on the clipboard)
+在资源管理器中打开	エクスプローラーで開く	Open in File Explorer
+复制 {0} 项到「{1}」	{0} 項目を「{1}」にコピー	Copy {0} item(s) to "{1}"
+复制§文件夹	コピー	Copy
+复制文件夹路径	フォルダーのパスをコピー	Copy folder path
+大小	サイズ	Size
+属性	プロパティ	Properties
+已删除到回收站	ごみ箱に移動しました	Moved to Recycle Bin
+已刷新	更新しました	Refreshed
+已剪切 {0} 项 · 到目标文件夹粘贴	{0} 項目を切り取りました · 移動先で貼り付けてください	Cut {0} item(s) · paste in the target folder
+已取消	キャンセルしました	Cancelled
+已复制 {0} 项到「{1}」	{0} 項目を「{1}」にコピーしました	Copied {0} item(s) to "{1}"
+已存在同名文件夹	同じ名前のフォルダーが既にあります	A folder with this name already exists
+已移动 {0} 项到「{1}」	{0} 項目を「{1}」に移動しました	Moved {0} item(s) to "{1}"
+已粘贴为 {0}	{0} として貼り付けました	Pasted as {0}
+已经在这个文件夹里	既にこのフォルダーにあります	Already in this folder
+打开方式…	プログラムから開く…	Open with…
+找不到：{0}	見つかりません：{0}	Not found: {0}
+按住 Shift = 移动  ·  拖到地址栏 = 打开	Shift を押す = 移動  ·  アドレスバーへドロップ = 開く	Hold Shift = move  ·  Drop on the address bar = open
+操作失败：{0}	操作に失敗しました：{0}	Operation failed: {0}
+文件夹	フォルダー	Folder
+新建文件夹	新しいフォルダー	New folder
+新建文件夹失败：{0}	フォルダーを作成できません：{0}	Could not create folder: {0}
+无法打开属性	プロパティを開けません	Could not open properties
+松开以打开	ドロップして開く	Drop to open
+正在处理 {0} 项…	{0} 項目を処理中…	Working on {0} item(s)…
+点击输入路径  {0}	クリックしてパスを入力  {0}	Click to type a path  {0}
+移动 {0} 项到「{1}」	{0} 項目を「{1}」に移動	Move {0} item(s) to "{1}"
+类型	種類	Type
+粘贴	貼り付け	Paste
+粘贴失败：{0}	貼り付けに失敗しました：{0}	Paste failed: {0}
+粘贴文件	ファイルを貼り付け	Paste files
+粘贴的图片	貼り付けた画像	Pasted image
+编辑地址栏	アドレスバーを編集	Edit address bar
+缩略图  {0}	サムネイル  {0}	Thumbnails  {0}
+缩略图视图	サムネイル表示	Thumbnail view
+详细信息  {0}	詳細  {0}	Details  {0}
+详细信息视图	詳細表示	Details view
+输入路径后按 Enter	パスを入力して Enter	Type a path and press Enter
+进入下一级文件夹（选中的 / 刚退出的）	下の階層へ（選択中 / 直前に出たフォルダー）	Down one level (selected / the one you just left)
+拖入：复制到此处	ドロップ：ここにコピー	Drop in: copy here
+按住 Shift = 移动	Shift を押す = 移動	Hold Shift = move
+后退 / 前进	戻る / 進む	Back / Forward
+鼠标侧键	マウスのサイドボタン	Mouse side buttons
