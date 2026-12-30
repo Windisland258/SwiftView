@@ -285,10 +285,10 @@ fn quick_stage(s: &Shared, r: &ThumbReq) -> Option<ThumbDone> {
     if !is_jpeg_path(&r.path) || r.size < QUICK_MIN_BYTES {
         return Some(full_stage(s, r));
     }
-    let head = read_range(&r.path, 0, 256 * 1024)?;
+    let head = crate::decode::read_range(&r.path, 0, 256 * 1024)?;
     let emb = crate::decode::embedded::scan(&head);
     if let Some((off, len)) = emb.mpf_preview
-        && let Some(data) = read_range(&r.path, off, len as usize)
+        && let Some(data) = crate::decode::read_range(&r.path, off, len as usize)
         && let Ok((img, _)) = crate::decode::jpeg::decode(&data)
         && img.width.max(img.height) >= 640
     {
@@ -360,17 +360,6 @@ fn full_stage(s: &Shared, r: &ThumbReq) -> ThumbDone {
     }
     s.checked.lock().remove(&r.path);
     ThumbDone { path: r.path.clone(), img, provisional: false, duration: None, warm: false }
-}
-
-fn read_range(path: &Path, off: u64, len: usize) -> Option<Vec<u8>> {
-    use std::io::{Read, Seek, SeekFrom};
-    let mut f = std::fs::File::open(path).ok()?;
-    if off > 0 {
-        f.seek(SeekFrom::Start(off)).ok()?;
-    }
-    let mut buf = Vec::with_capacity(len);
-    f.take(len as u64).read_to_end(&mut buf).ok()?;
-    Some(buf)
 }
 
 fn file_name(p: &Path) -> String {

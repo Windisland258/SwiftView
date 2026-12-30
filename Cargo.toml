@@ -1,6 +1,6 @@
 [package]
 name = "swiftview"
-version = "1.2.0"
+version = "1.3.0"
 edition = "2024"
 description = "SwiftView - 极速无边框看图软件 (Windows 原生)"
 license = "MIT"

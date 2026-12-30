@@ -78,6 +78,7 @@ Wheel to zoom, drag to pan, hold to see 1:1, 0 / R to reset; 1–4 or ←→ to 
 | 1:1 | Alt+1 |
 | Pan | Drag when zoomed |
 | Move / resize window | Drag empty area or Alt+drag / drag edges |
+| Window size | Opening an image sizes the window to it, always fully on screen (Settings → General → Display to turn off) |
 | Back to browser | Enter / Esc / double-click when fitted |
 | Rotate 90° (view only, file untouched, resets on the next image) | Ctrl+R clockwise / Ctrl+L counterclockwise |
 | Shortcut list for the current screen | F1 |

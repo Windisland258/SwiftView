@@ -154,11 +154,17 @@ fn enumerate_std(dir: &Path) -> std::io::Result<(Vec<FileEntry>, Vec<DirEntry>)>
 }
 
 /// 在后台线程枚举 + 排序，完成后唤醒 UI。
-pub fn spawn_scan(dir: PathBuf, spec: SortSpec, waker: Waker) -> Receiver<ScanResult> {
+/// `yield_to`：机械硬盘上先等它（当前图读完盘）再枚举，上万文件的文件夹会和首图抢磁头。
+pub fn spawn_scan(dir: PathBuf, spec: SortSpec, waker: Waker, yield_to: Option<impl FnOnce(Duration) + Send + 'static>) -> Receiver<ScanResult> {
     let (tx, rx) = unbounded();
     std::thread::Builder::new()
         .name("dir-scan".into())
         .spawn(move || {
+            if let Some(wait) = yield_to
+                && crate::drive::is_slow(&dir)
+            {
+                wait(Duration::from_millis(2500));
+            }
             let t0 = Instant::now();
             let (mut entries, mut dirs, error) = match enumerate_dir(&dir) {
                 Ok((f, d)) => (f, d, None),

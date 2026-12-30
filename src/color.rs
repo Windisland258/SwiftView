@@ -108,6 +108,23 @@ pub fn monitor_icc(device_name: &str) -> Option<Vec<u8>> {
     }
 }
 
+/// 主显示器的 ICC（窗口还没建时先用它；窗口落在别的屏幕上会再校正）
+#[cfg(windows)]
+pub fn primary_monitor_icc() -> Option<Vec<u8>> {
+    use windows::Win32::Foundation::POINT;
+    use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTOPRIMARY, MONITORINFO, MONITORINFOEXW, MonitorFromPoint};
+    let mut mi = MONITORINFOEXW::default();
+    mi.monitorInfo.cbSize = std::mem::size_of::<MONITORINFOEXW>() as u32;
+    let ok = unsafe { GetMonitorInfoW(MonitorFromPoint(POINT::default(), MONITOR_DEFAULTTOPRIMARY), &mut mi as *mut _ as *mut MONITORINFO) }.as_bool();
+    let end = mi.szDevice.iter().position(|&c| c == 0).unwrap_or(mi.szDevice.len());
+    if ok { monitor_icc(&String::from_utf16_lossy(&mi.szDevice[..end])) } else { None }
+}
+
+#[cfg(not(windows))]
+pub fn primary_monitor_icc() -> Option<Vec<u8>> {
+    None
+}
+
 #[cfg(not(windows))]
 pub fn monitor_icc(_device_name: &str) -> Option<Vec<u8>> {
     None
