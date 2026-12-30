@@ -4,7 +4,7 @@
 //! - 当前图优先级最高（0），邻居按距离递增排队：+1, -1, +2, +3, -2, +4 …
 //! - 缓存按字节计费（默认 4 GB），只淘汰不在当前"保护窗口"内的条目。
 
-use crate::decode::{DecodedImage, decode_data, quick_preview, read_file};
+use crate::decode::{DecodedImage, decode_data, early_preview, quick_preview, read_file_with};
 use crate::util::Waker;
 use parking_lot::{Condvar, Mutex};
 use std::collections::{HashMap, HashSet};
@@ -44,8 +44,12 @@ struct State {
     queue: Vec<Job>,
     inflight: HashSet<PathBuf>,
     protected: HashSet<PathBuf>,
-    /// 当前图正在解码：此时不启动预加载，避免与首图争抢磁盘与内存带宽
-    primary_busy: bool,
+    /// 当前图。它在读 / 解码时不启动预加载，避免与它争抢磁盘与内存带宽
+    current: Option<PathBuf>,
+    /// 正在读盘的文件
+    reading: HashSet<PathBuf>,
+    /// 当前文件夹在机械硬盘 / 网络上：预加载同一时刻只读一个，来回寻道反而更慢
+    slow: bool,
     shutdown: bool,
 }
 
@@ -70,7 +74,9 @@ impl Loader {
                 queue: Vec::new(),
                 inflight: HashSet::new(),
                 protected: HashSet::new(),
-                primary_busy: false,
+                current: None,
+                reading: HashSet::new(),
+                slow: false,
                 shutdown: false,
             }),
             cv: Condvar::new(),
@@ -82,11 +88,12 @@ impl Loader {
         });
         // 解码本身是 CPU 密集且内部还会用 rayon 并行转换，2~4 个 worker 足够
         let n = std::thread::available_parallelism().map_or(2, |n| n.get()).clamp(2, 8) / 2;
-        for i in 0..n.max(2) {
+        // 0 号线程只管当前图：预加载再忙，翻到的那张也能马上开始读
+        for i in 0..n.max(2) + 1 {
             let s = shared.clone();
             std::thread::Builder::new()
                 .name(format!("decode-{i}"))
-                .spawn(move || worker(s))
+                .spawn(move || worker(s, i == 0))
                 .expect("spawn decode worker");
         }
         Self { shared }
@@ -106,6 +113,7 @@ impl Loader {
         let mut st = self.shared.state.lock();
         st.queue.clear();
         st.protected.clear();
+        st.current = Some(current.to_path_buf());
         st.protected.insert(current.to_path_buf());
         st.protected.extend(neighbors.iter().cloned());
         for (prio, p) in std::iter::once(current).chain(neighbors.iter().map(|p| p.as_path())).enumerate() {
@@ -118,6 +126,20 @@ impl Loader {
         st.queue.sort_unstable_by_key(|j| std::cmp::Reverse(j.priority));
         drop(st);
         self.shared.cv.notify_all();
+    }
+
+    /// 等当前图读完盘（或超时）。机械硬盘上让第一张图先读，再去枚举文件夹
+    pub fn wait_current_read(&self) -> impl FnOnce(std::time::Duration) + Send + 'static {
+        let s = self.shared.clone();
+        move |max| {
+            let end = std::time::Instant::now() + max;
+            let mut st = s.state.lock();
+            while st.current.as_ref().is_some_and(|c| st.reading.contains(c) || st.queue.iter().any(|j| j.path == *c)) {
+                if s.cv.wait_until(&mut st, end).timed_out() {
+                    break;
+                }
+            }
+        }
     }
 
     pub fn get(&self, path: &Path) -> Option<Slot> {
@@ -161,9 +183,28 @@ impl Drop for Loader {
     }
 }
 
-fn worker(s: Arc<Shared>) {
+/// 读盘途中（每 1 MB）问一次要不要继续
+fn read_step(s: &Shared, path: &Path) -> bool {
+    let mut st = s.state.lock();
     loop {
-        let job = {
+        if st.shutdown || !st.protected.contains(path) {
+            // 已经翻走了：在同一把锁里撤掉登记，之后再翻回来会重新排队
+            st.inflight.remove(path);
+            st.reading.remove(path);
+            return false;
+        }
+        let is_cur = st.current.as_deref() == Some(path);
+        // 慢盘上当前图正在读：预加载停下来让路
+        if is_cur || !st.slow || !st.current.as_ref().is_some_and(|c| st.reading.contains(c)) {
+            return true;
+        }
+        s.cv.wait_for(&mut st, std::time::Duration::from_millis(50));
+    }
+}
+
+fn worker(s: Arc<Shared>, primary_only: bool) {
+    loop {
+        let (job, is_cur) = {
             let mut st = s.state.lock();
             loop {
                 if st.shutdown {
@@ -174,28 +215,55 @@ fn worker(s: Arc<Shared>) {
                 while st.queue.last().is_some_and(|j| j.generation != cur) {
                     st.queue.pop();
                 }
-                let can_take = st.queue.last().is_some_and(|j| j.priority == 0 || !st.primary_busy);
+                let cur_busy = st.current.as_ref().is_some_and(|c| st.inflight.contains(c));
+                let disk_busy = st.slow && !st.reading.is_empty();
+                let can_take = st.queue.last().is_some_and(|j| j.priority == 0 || (!primary_only && !cur_busy && !disk_busy));
                 if can_take && let Some(j) = st.queue.pop() {
                     st.inflight.insert(j.path.clone());
-                    if j.priority == 0 {
-                        st.primary_busy = true;
-                    }
-                    break j;
+                    st.reading.insert(j.path.clone());
+                    let is_cur = j.priority == 0;
+                    break (j, is_cur);
                 }
                 s.cv.wait(&mut st);
             }
         };
+        // 当前图是大文件：读盘的同时先找一张现成的小图顶上
+        if is_cur {
+            let s2 = s.clone();
+            let path = job.path.clone();
+            std::thread::Builder::new()
+                .name("early-preview".into())
+                .spawn(move || {
+                    if let Some(p) = early_preview(&path, &s2.color)
+                        && is_current(&s2, &path)
+                    {
+                        insert_preview(&s2, path, p);
+                    }
+                })
+                .ok();
+        }
+        let slow = crate::drive::is_slow(&job.path);
+        s.state.lock().slow = slow;
 
-        let slot = match read_file(&job.path) {
+        let data = match read_file_with(&job.path, &mut || read_step(&s, &job.path)) {
+            Ok(None) => {
+                s.cv.notify_all();
+                continue; // 中途取消，登记已撤掉
+            }
+            Ok(Some(d)) => Ok(d),
+            Err(e) => Err(e),
+        };
+        s.state.lock().reading.remove(&job.path);
+        s.cv.notify_all();
+
+        let slot = match data {
             Err(e) => Slot::Failed(e.into()),
             Ok(data) => {
-                // 当前图且是超大 JPEG：先放一张低清预览，让画面立即出现
-                if job.priority == 0
-                    && s.generation.load(Ordering::Acquire) == job.generation
+                // 当前图（含预加载到一半被翻到的）且是超大 JPEG：先放一张低清预览，让画面立即出现
+                if is_current(&s, &job.path)
                     && let Some(p) = quick_preview(&data, &s.color)
                 {
-                    insert(&s, job.path.clone(), Slot::Preview(Arc::new(p)));
-                    s.waker.wake();
+                    insert_preview(&s, job.path.clone(), p);
                 }
                 // 测试用：模拟机械硬盘上读大图很慢
                 if let Some(ms) = std::env::var("SV_TEST_DECODE_DELAY_MS").ok().and_then(|v| v.parse::<u64>().ok()) {
@@ -211,9 +279,6 @@ fn worker(s: Arc<Shared>) {
         let keep = {
             let mut st = s.state.lock();
             st.inflight.remove(&job.path);
-            if job.priority == 0 {
-                st.primary_busy = false;
-            }
             st.protected.contains(&job.path)
         };
         s.cv.notify_all();
@@ -224,6 +289,24 @@ fn worker(s: Arc<Shared>) {
     }
 }
 
+fn is_current(s: &Shared, path: &Path) -> bool {
+    s.state.lock().current.as_deref() == Some(path)
+}
+
+/// 放入低清预览；已经有完整图或更清晰的预览时不动
+fn insert_preview(s: &Shared, path: PathBuf, p: DecodedImage) {
+    let side = |i: &DecodedImage| i.preview.as_ref().map_or(0, |r| r.width.max(r.height));
+    let better = match s.cache.lock().map.get(&path).map(|e| &e.slot) {
+        None => true,
+        Some(Slot::Preview(old)) => side(&p) > side(old),
+        Some(_) => false,
+    };
+    if better {
+        insert(s, path, Slot::Preview(Arc::new(p)));
+        s.waker.wake();
+    }
+}
+
 fn insert(s: &Shared, path: PathBuf, slot: Slot) {
     let bytes = match &slot {
         Slot::Ready(img) | Slot::Preview(img) => img.mem_bytes(),
@@ -231,6 +314,9 @@ fn insert(s: &Shared, path: PathBuf, slot: Slot) {
     };
     let protected = s.state.lock().protected.clone();
     let mut c = s.cache.lock();
+    if matches!(slot, Slot::Preview(_)) && c.map.get(&path).is_some_and(|e| !matches!(e.slot, Slot::Preview(_))) {
+        return; // 刚好同时解完了：预览不覆盖完整图
+    }
     c.clock += 1;
     let clock = c.clock;
     if let Some(old) = c.map.insert(path, CacheEntry { slot, bytes, last_used: clock }) {

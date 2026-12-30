@@ -69,6 +69,8 @@ pub struct Config {
     pub nav_buttons: bool,
     /// 浏览模式用“详细信息”列表（false = 缩略图网格）
     pub list_view: bool,
+    /// 双击打开图片时，窗口按图片大小和比例开（false = 沿用上次的窗口大小）
+    pub fit_window: bool,
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq)]
@@ -115,6 +117,7 @@ impl Default for Config {
             upscale_max: 3.0,
             nav_buttons: true,
             list_view: false,
+            fit_window: true,
         }
     }
 }

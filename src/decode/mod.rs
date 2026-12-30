@@ -74,16 +74,121 @@ impl DecodedImage {
     }
 }
 
-pub fn read_file(path: &Path) -> Result<Vec<u8>, String> {
-    let data = std::fs::read(path).map_err(|e| match e.kind() {
+/// 分块读整个文件；每块之前问一次 `go`，返回 false 就中途放弃（得到 None）。
+/// 快速连翻时，翻过去的几十 MB 不再读完，硬盘立刻让给眼前这张。
+pub fn read_file_with(path: &Path, go: &mut dyn FnMut() -> bool) -> Result<Option<Vec<u8>>, String> {
+    use std::io::Read;
+    const CHUNK: u64 = 1 << 20;
+    let err = |e: std::io::Error| match e.kind() {
         std::io::ErrorKind::NotFound => crate::i18n::tr("文件不存在或已被移走").to_string(),
         std::io::ErrorKind::PermissionDenied => crate::i18n::tr("没有读取权限").to_string(),
         _ => crate::tf!("读取失败：{0}", e),
-    })?;
+    };
+    let mut o = std::fs::OpenOptions::new();
+    o.read(true);
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        o.custom_flags(0x0800_0000); // FILE_FLAG_SEQUENTIAL_SCAN：让系统多预读，机械硬盘上更连贯
+    }
+    let mut f = o.open(path).map_err(err)?;
+    let len = f.metadata().map_or(0, |m| m.len());
+    let mut data = Vec::with_capacity(len as usize + 1);
+    loop {
+        if !go() {
+            return Ok(None);
+        }
+        if (&mut f).take(CHUNK).read_to_end(&mut data).map_err(err)? == 0 {
+            break;
+        }
+    }
     if data.is_empty() {
         return Err(crate::i18n::tr("文件是空的（0 字节）").into());
     }
-    Ok(data)
+    Ok(Some(data))
+}
+
+pub fn read_file(path: &Path) -> Result<Vec<u8>, String> {
+    read_file_with(path, &mut || true).map(Option::unwrap_or_default)
+}
+
+/// 小于这个大小的文件很快就能读完，不值得先找预览
+const EARLY_MIN_BYTES: u64 = 4 << 20;
+
+/// 大文件还没读完时先顶上的小图：系统缩略图缓存（资源管理器里看过的基本都有）→ 相机写在文件里的大预览。
+/// 都没有就返回 None，等整图。
+pub fn early_preview(path: &Path, color: &crate::color::ColorCtx) -> Option<DecodedImage> {
+    if crate::video::is_video_path(path) {
+        return None;
+    }
+    let file_size = std::fs::metadata(path).ok()?.len();
+    if file_size < EARLY_MIN_BYTES {
+        return None;
+    }
+    let t = Instant::now();
+    let (w, h) = crate::probe::dimensions(path)?;
+    // 比例对不上的（带黑边的相机小图）不用，免得换成原图时画面跳一下
+    let same_shape = |i: &Rgba| {
+        let (a, b) = (w as f32 / h as f32, i.width as f32 / i.height as f32);
+        (a / b - 1.0).abs() < 0.02
+    };
+    #[cfg(windows)]
+    let sys = shellthumb::cached(path, 1024).filter(|i| i.width.max(i.height) >= 240 && same_shape(i));
+    #[cfg(not(windows))]
+    let sys: Option<Rgba> = None;
+    let small = match sys {
+        Some(i) if i.width.max(i.height) >= 700 => i,
+        sys => mpf_preview(path).filter(same_shape).or(sys)?,
+    };
+    let format = match path.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase).as_deref() {
+        Some("png") => "PNG",
+        Some("webp") => "WebP",
+        Some("tif" | "tiff") => "TIFF",
+        Some("bmp") => "BMP",
+        Some("gif") => "GIF",
+        _ => "JPEG",
+    };
+    let mut img = DecodedImage {
+        full: Rgba { width: w, height: h, pixels: Vec::new() },
+        icc: None,
+        color_managed: false,
+        anim: None,
+        preview: Some(small),
+        format,
+        file_size,
+        decode_ms: 0.0,
+        provisional: true,
+    };
+    color.apply(&mut img);
+    img.decode_ms = t.elapsed().as_secs_f32() * 1000.0;
+    log::info!("先出预览 {:?}，{:.0} ms", img.preview.as_ref().map(|p| (p.width, p.height)), img.decode_ms);
+    Some(img)
+}
+
+/// 文件里自带的大预览（只读文件头和那一段），已转正
+pub fn mpf_preview(path: &Path) -> Option<Rgba> {
+    let head = read_range(path, 0, 256 * 1024)?;
+    let emb = embedded::scan(&head);
+    let (off, len) = emb.mpf_preview?;
+    let data = read_range(path, off, len as usize)?;
+    let (img, _) = jpeg::decode(&data).ok()?;
+    if img.width.max(img.height) < 640 {
+        return None;
+    }
+    // 预览自己带 EXIF 时 decode 已按它旋转；否则按主图方向
+    let own_exif = embedded::scan(&data[..data.len().min(64 * 1024)]).orientation != 1;
+    Some(if own_exif { img } else { orient::apply(img, emb.orientation) })
+}
+
+pub fn read_range(path: &Path, off: u64, len: usize) -> Option<Vec<u8>> {
+    use std::io::{Read, Seek, SeekFrom};
+    let mut f = std::fs::File::open(path).ok()?;
+    if off > 0 {
+        f.seek(SeekFrom::Start(off)).ok()?;
+    }
+    let mut buf = Vec::with_capacity(len);
+    f.take(len as u64).read_to_end(&mut buf).ok()?;
+    Some(buf)
 }
 
 #[allow(dead_code)]

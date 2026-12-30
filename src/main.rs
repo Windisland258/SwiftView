@@ -1,9 +1,9 @@
 //! SwiftView — 极速无边框看图软件（Windows 10/11 原生）
 //!
 //! 冷启动顺序（双击图片打开时）：
-//!   1. 解析命令行 → 2. 立即把目标图投递到解码线程（最高优先级）
-//!   3. 同时后台线程枚举同目录 → 4. 主线程并行创建窗口 / 初始化 GPU
-//!   5. 解码完成即上传并呈现首帧（不等目录扫描）
+//!   1. 后台开始准备 GPU → 2. 立即把目标图投递到解码线程（最高优先级），并读文件头拿尺寸
+//!   3. 主线程按图片尺寸建窗口，接上 GPU → 4. 解码完成即上传并呈现首帧（不等目录扫描）
+//!   界面线程全程不碰图片所在的盘：机械硬盘休眠时，窗口也要马上出来。
 
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 // 渲染 / 截图函数参数多是有意的（避免为一次调用再包一层结构体）
@@ -16,6 +16,7 @@ mod crash;
 mod drawer;
 mod meta;
 mod ops;
+mod probe;
 mod decode;
 mod fonts;
 mod gpu;
@@ -44,6 +45,7 @@ mod help;
 mod video;
 mod videobar;
 mod view;
+mod winpos;
 mod navui;
 
 use app::{App, UserEvent};
@@ -57,6 +59,7 @@ fn main() {
     crash::init_logging();
     log::info!("SwiftView {} 启动，参数：{:?}", env!("CARGO_PKG_VERSION"), std::env::args_os().collect::<Vec<_>>());
 
+    let early_gpu = gpu::spawn_early();
     shell::init();
     let arg: Option<PathBuf> = std::env::args_os().nth(1).map(PathBuf::from);
 
@@ -70,12 +73,19 @@ fn main() {
     i18n::set(i18n::Lang::resolve(&cfg.lang));
     view::set_upscale_max(cfg.upscale_max);
     let color = color::ColorCtx::new(cfg.color_management);
+    // 先装好显示器的色彩配置再解码，免得首图解完又重来一遍
+    let color_early = color.clone();
+    std::thread::spawn(move || {
+        if let Some(icc) = color::primary_monitor_icc() {
+            color_early.set_display(Some(icc));
+        }
+    });
     let budget = (cfg.cache_budget_mb.clamp(256, 1 << 20) as usize) << 20;
     let loader = loader::Loader::new(waker.clone(), budget, color.clone());
-    let mut app = App::new(waker, loader, color, cfg, started);
+    let mut app = App::new(waker, loader, color, cfg, started, early_gpu);
     // 隐私：无参数启动时不恢复任何上次的图片 / 目录
     if let Some(p) = arg {
-        app.open_path(p);
+        app.open_arg(p);
     }
     if let Err(e) = event_loop.run_app(&mut app) {
         log::error!("event loop: {e}");

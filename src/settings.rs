@@ -269,6 +269,7 @@ fn general(ui: &mut Ui, cfg: &mut Config, st: &Stats, out: &mut SettingsOut) {
         }
     });
     heading(ui, crate::i18n::tr("显示"));
+    row(ui, crate::i18n::tr("窗口大小"), |ui| out.changed |= check(ui, &mut cfg.fit_window, crate::i18n::tr("双击打开图片时，按图片大小和比例开窗口")));
     row(ui, crate::i18n::tr("切图动画"), |ui| out.changed |= check(ui, &mut cfg.crossfade, crate::i18n::tr("淡入淡出")));
     row(ui, crate::i18n::tr("小图放大"), |ui| {
         let mut v = cfg.upscale_max.round() as u32;

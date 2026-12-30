@@ -3,6 +3,7 @@
 use crate::browser::{BAction, Browser, Listing};
 use crate::color::ColorCtx;
 use crate::config::{Config, WindowState};
+use crate::winpos::{self, Rect};
 use crate::menu::{MenuAction, MenuCtx, RenameOut, RenameState};
 use crate::store::FolderSorts;
 use crate::thumbs::Thumbs;
@@ -136,6 +137,14 @@ pub struct App {
     viewer_menu: Option<egui::Pos2>,
     clip_rx: Option<Receiver<Result<String, String>>>,
     last_normal: Option<WindowState>,
+    /// 后台准备中的 GPU（建窗口时取走）
+    early_gpu: Option<Receiver<crate::gpu::Early>>,
+    /// 启动时打开的文件：后台读文件头拿尺寸
+    probe_rx: Option<Receiver<crate::probe::Probe>>,
+    /// 建窗口时还不知道图片尺寸，等知道了再贴合一次
+    fit_pending: bool,
+    /// 窗口是按图片开的（值为当时的大小）：不记成“上次的窗口”，回到浏览页时换回浏览的大小
+    auto_size: Option<PhysicalSize<u32>>,
     exit_requested: bool,
 
     video: Option<crate::video::Player>,
@@ -234,7 +243,7 @@ fn perf_mark(name: &'static str) {
 }
 
 impl App {
-    pub fn new(waker: Waker, loader: Loader, color: Arc<ColorCtx>, cfg: Config, started: Instant) -> Self {
+    pub fn new(waker: Waker, loader: Loader, color: Arc<ColorCtx>, cfg: Config, started: Instant, early_gpu: Receiver<crate::gpu::Early>) -> Self {
         let thumbs = Thumbs::new(waker.clone(), cfg.thumb_cache_mb, &cfg.cache_dir);
         let keymap = crate::keymap::Keymap::build(&cfg.keys);
         cfg.apply_theme(false);
@@ -298,6 +307,10 @@ impl App {
             viewer_menu: None,
             clip_rx: None,
             last_normal: None,
+            early_gpu: Some(early_gpu),
+            probe_rx: None,
+            fit_pending: false,
+            auto_size: None,
             exit_requested: false,
             video: None,
             video_status: Default::default(),
@@ -344,6 +357,23 @@ impl App {
 
     // ───────────────────────── 打开 / 导航 ─────────────────────────
 
+    /// 启动参数。看扩展名就知道是图片 / 视频的，不在界面线程上碰磁盘：
+    /// 机械硬盘休眠时查一次属性要等它转起来，窗口会好几秒出不来。
+    pub fn open_arg(&mut self, path: PathBuf) {
+        let path = std::path::absolute(&path).unwrap_or(path);
+        if !path.extension().and_then(|e| e.to_str()).is_some_and(scan::is_listed_ext) {
+            self.open_path(path);
+        } else {
+            self.open_file(path);
+        }
+        if self.screen == Screen::Viewer
+            && let Some(p) = self.current.clone()
+        {
+            self.fit_pending = self.cfg.fit_window;
+            self.probe_rx = Some(crate::probe::spawn(p, self.waker.clone()));
+        }
+    }
+
     /// 打开文件或文件夹。文件：立即最高优先级解码，同时后台扫描同目录（互不等待）。
     /// 文件夹 → 浏览模式；文件 → 看图模式。
     pub fn open_path(&mut self, path: PathBuf) {
@@ -352,27 +382,31 @@ impl App {
             self.history.add(&path, true);
             self.browse_to(path, true);
         } else {
-            self.remember_file(&path);
-            self.screen = Screen::Viewer;
-            self.files.clear();
-            self.dirs.clear();
-            self.index = None;
-            self.files_gen += 1;
-            self.set_current(path.clone(), None);
-            if let Some(dir) = path.parent() {
-                let prev = self.dir.clone();
-                self.browser.entered(prev, dir, true);
-                self.start_scan(dir.to_path_buf());
-            }
+            self.open_file(path);
         }
         self.request_redraw();
+    }
+
+    fn open_file(&mut self, path: PathBuf) {
+        self.remember_file(&path);
+        self.screen = Screen::Viewer;
+        self.files.clear();
+        self.dirs.clear();
+        self.index = None;
+        self.files_gen += 1;
+        self.set_current(path.clone(), None);
+        if let Some(dir) = path.parent() {
+            let prev = self.dir.clone();
+            self.browser.entered(prev, dir, true);
+            self.start_scan(dir.to_path_buf());
+        }
     }
 
     fn start_scan(&mut self, dir: PathBuf) {
         self.scanning = true;
         self.sort = self.sorts.get(&dir);
         self.dir = Some(dir.clone());
-        self.scan_rx = Some(scan::spawn_scan(dir, self.sort, self.waker.clone()));
+        self.scan_rx = Some(scan::spawn_scan(dir, self.sort, self.waker.clone(), (self.screen == Screen::Viewer).then(|| self.loader.wait_current_read())));
     }
 
     /// 浏览模式进入某个文件夹
@@ -565,6 +599,9 @@ impl App {
             self.video_status = st;
             self.next_video();
             return;
+        }
+        if st.loaded && st.native.0 > 0 && st.native.1 > 0 {
+            self.fit_window_late(st.native);
         }
         let moved = (st.position - self.video_status.position).abs() > 0.2;
         self.video_status = st.clone();
@@ -1378,7 +1415,7 @@ impl App {
             ));
             self.last_mouse = Instant::now(); // 刚打开时先亮出控制条
         }
-        self.current_size = size.or_else(|| std::fs::metadata(&path).ok().map(|m| m.len()));
+        self.current_size = size; // 不知道时等解码结果 / 文件夹扫描补上，界面线程不去查磁盘
         self.current = Some(path);
         self.loading_since = Instant::now();
         self.error = None;
@@ -2684,9 +2721,12 @@ impl App {
         }
         self.monitor_name = name.clone();
         let icc = name.as_deref().and_then(crate::color::monitor_icc);
-        if self.color.set_display(icc) && self.shown.is_some() {
+        if self.color.set_display(icc) {
             // 显示器 ICC 变了：清缓存并重新解码（保留当前画面直到新结果就绪）
             self.loader.clear_cache();
+            if self.shown.is_none() {
+                return self.refocus_loader();
+            }
             self.stale_shown = true;
             self.refocus_loader();
             if let Some(n) = self.color.display_name() {
@@ -2812,6 +2852,7 @@ impl App {
             self.request_redraw();
         }
         self.poll_backdrop();
+        self.poll_probe();
         self.drive_scrub();
         if let Some(rx) = &self.scan_rx
             && let Ok(res) = rx.try_recv()
@@ -2907,6 +2948,9 @@ impl App {
                     .iter()
                     .position(|e| e.path == *cur)
                     .or_else(|| self.files.iter().position(|e| e.name.eq_ignore_ascii_case(&name)));
+                if let Some(i) = self.index {
+                    self.current_size.get_or_insert(self.files[i].size);
+                }
                 self.refocus_loader();
             }
             None if !self.files.is_empty() && self.screen == Screen::Viewer => {
@@ -2946,7 +2990,10 @@ impl App {
             return;
         }
         match self.loader.get(&cur) {
-            Some(Slot::Preview(_)) if g.images.current_path() == Some(&cur) => {}
+            // 已经在显示预览：只有来了更清晰的才换
+            Some(Slot::Preview(p))
+                if g.images.current_path() == Some(&cur)
+                    && self.shown.as_ref().is_some_and(|s| s.preview.as_ref().map_or(0, |i| i.width) >= p.preview.as_ref().map_or(0, |i| i.width)) => {}
             Some(Slot::Ready(img) | Slot::Preview(img)) => {
                 // 从低清预览换成完整图：尺寸相同，保持当前视图不重新适配
                 let keep_view = showing_preview && g.images.current_path() == Some(&cur);
@@ -2970,8 +3017,10 @@ impl App {
                     self.perf_frame = Some(crate::tf!("首帧 {0:.0} ms（解码 {1:.0} ms · 上传 {2:.0} ms）", self.started.elapsed().as_secs_f64() * 1000.0, img.decode_ms, upload_ms));
                     self.update_perf_toast();
                 }
+                let dims = (img.width(), img.height());
                 self.shown = Some(img);
                 self.error = None;
+                self.fit_window_late(dims);
                 self.request_redraw();
             }
             Some(Slot::Failed(e)) if self.error.as_deref() != Some(&*e) => {
@@ -3096,62 +3145,72 @@ impl App {
     // ───────────────────────── 窗口 ─────────────────────────
 
     fn create_window(&mut self, el: &ActiveEventLoop) {
-        // 默认：约 1360×860（按缩放换算），且不超过屏幕的 70% × 75%，居中
-        let mon = el.primary_monitor();
-        let (size, pos) = match &mon {
-            Some(m) => {
-                let ms = m.size();
-                let mp = m.position();
-                let k = m.scale_factor();
-                let w = ((1360.0 * k) as u32).min((ms.width as f64 * 0.70) as u32);
-                let h = ((860.0 * k) as u32).min((ms.height as f64 * 0.75) as u32);
-                (
-                    PhysicalSize::new(w, h),
-                    Some(PhysicalPosition::new(mp.x + (ms.width - w) as i32 / 2, mp.y + (ms.height - h) as i32 / 2)),
-                )
+        let monitors: Vec<_> = el.available_monitors().collect();
+        let areas: Vec<Rect> = monitors.iter().map(winpos::work_area).collect();
+        // 新窗口开在鼠标所在的屏幕（也就是双击图片的那块）
+        let mon = winpos::at_cursor(&monitors).or_else(|| el.primary_monitor()).or_else(|| monitors.first().cloned());
+        let (area, scale) = mon.as_ref().map_or((Rect::new(0, 0, 1280, 800), 1.0), |m| (winpos::work_area(m), m.scale_factor()));
+
+        // 按图片开窗口：文件头一般十几毫秒就读到，这段时间 GPU 也还没准备好，不算白等。
+        // 硬盘在休眠时不等，先开默认大小，读到尺寸后再贴合
+        let mut rect = None;
+        if self.fit_pending
+            && let Some(rx) = &self.probe_rx
+            && let Ok(p) = rx.recv_timeout(Duration::from_millis(400).saturating_sub(self.started.elapsed()))
+        {
+            self.probe_rx = None;
+            if p.is_dir {
+                self.fit_pending = false;
+                self.browse_to(p.path, true);
+            } else if let Some(dims) = p.dims {
+                self.fit_pending = false;
+                rect = Some(winpos::fit_image(dims, area, scale, crate::view::upscale_max() as f64));
             }
-            None => (PhysicalSize::new(1280, 800), None),
-        };
-        // 上次的窗口位置（仍在某块显示器上才用）。几乎占满整屏的旧尺寸
+        }
+        let by_image = rect.is_some() || self.fit_pending;
+        // 上次的窗口位置：超出屏幕的部分推回来。几乎占满整屏的旧尺寸
         // （之前全屏 / 贴边最大化时误记下的）不再沿用，改回默认大小
-        let saved = self.cfg.window.and_then(|w| {
-            let m = el.available_monitors().find(|m| {
-                let (p, s) = (m.position(), m.size());
-                let (cx, cy) = (w.x + 60, w.y + 30);
-                cx >= p.x && cy >= p.y && cx < p.x + s.width as i32 && cy < p.y + s.height as i32
-            })?;
-            let s = m.size();
-            if w.maximized {
-                return Some((w, true));
-            }
-            let too_big = w.w as f64 >= s.width as f64 * 0.92 && w.h as f64 >= s.height as f64 * 0.88;
-            (!too_big).then_some((w, false))
-        });
-        let (size, pos) = match saved {
-            Some((w, false)) => (PhysicalSize::new(w.w, w.h), Some(PhysicalPosition::new(w.x, w.y))),
-            _ => (size, pos),
-        };
+        let saved = self.cfg.window.filter(|_| !by_image);
+        let maximized = saved.is_some_and(|w| w.maximized);
+        let rect = rect
+            .or_else(|| {
+                let w = saved?;
+                let r = winpos::restore(Rect::new(w.x, w.y, w.w, w.h), &areas)?;
+                let too_big = areas.iter().any(|a| r.w as f64 >= a.w as f64 * 0.92 && r.h as f64 >= a.h as f64 * 0.92);
+                (maximized || !too_big).then_some(r)
+            })
+            .unwrap_or_else(|| winpos::default_rect(area, scale));
+        let (size, pos) = (PhysicalSize::new(rect.w, rect.h), PhysicalPosition::new(rect.x, rect.y));
+        self.auto_size = by_image.then_some(size);
         let mut attrs = Window::default_attributes()
             .with_title("SwiftView")
             .with_decorations(false)
             .with_resizable(true)
-            .with_visible(true)
+            // 先摆好位置再显示（紧接着就显示，不等首帧）
+            .with_visible(false)
             .with_inner_size(size)
             .with_min_inner_size(LogicalSize::new(320.0, 240.0))
             .with_window_icon(winit::window::Icon::from_rgba(include_bytes!("../assets/icon64.rgba").to_vec(), 64, 64).ok());
-        if let Some(p) = pos {
-            attrs = attrs.with_position(p);
-        }
+        attrs = attrs.with_position(pos);
         #[cfg(windows)]
         {
             use winit::platform::windows::{CornerPreference, WindowAttributesExtWindows};
             attrs = attrs.with_undecorated_shadow(true).with_corner_preference(CornerPreference::Round);
         }
-        let attrs = attrs.with_maximized(saved.is_some_and(|(_, max)| max));
         let t_win = Instant::now();
         let window = Arc::new(el.create_window(attrs).expect("create window"));
+        // 窗口先在主屏建出来再移过去；两块屏幕缩放比例不同时系统会按比例改掉大小，所以到位后再设一次
+        if window.inner_size() != size {
+            let _ = window.request_inner_size(size);
+            window.set_outer_position(pos);
+        }
+        if maximized {
+            window.set_maximized(true);
+        }
+        window.set_visible(true);
         let t_gpu = Instant::now();
-        let gpu = match Gpu::new(window.clone()) {
+        let early = self.early_gpu.take().unwrap_or_else(crate::gpu::spawn_early);
+        let (gpu, images, egui_renderer) = match Gpu::new(window.clone(), early) {
             Ok(g) => g,
             Err(e) => {
                 log::error!("{e}");
@@ -3171,16 +3230,15 @@ impl App {
             None,
             Some(gpu.max_texture_side() as usize),
         );
-        let egui_renderer = egui_wgpu::Renderer::new(&gpu.device, gpu.config.format, Default::default());
-        let images = ImageRenderer::new(&gpu.device, gpu.config.format);
         let ms = |a: Instant, b: Instant| b.saturating_duration_since(a).as_millis();
         let now = Instant::now();
         log::info!(
-            "启动耗时：进程到建窗口 {} ms · 建窗口 {} ms · GPU {} ms · 渲染器 {} ms",
+            "启动耗时：进程到建窗口 {} ms · 建窗口 {} ms · 等 GPU {} ms · 界面 {} ms · 窗口 {:?}",
             ms(self.started, t_win),
             ms(t_win, t_gpu),
             ms(t_gpu, t_ui),
-            ms(t_ui, now)
+            ms(t_ui, now),
+            rect
         );
         self.gfx = Some(Gfx { window, gpu, egui_ctx, egui_state, egui_renderer, images, cmp: Vec::new() });
         self.refresh_theme();
@@ -3188,6 +3246,75 @@ impl App {
         self.refresh_monitor_icc();
         self.poll_background();
         self.request_redraw();
+    }
+
+    fn poll_probe(&mut self) {
+        let Some(p) = self.probe_rx.as_ref().and_then(|rx| rx.try_recv().ok()) else { return };
+        self.probe_rx = None;
+        if self.current.as_ref() != Some(&p.path) {
+            return;
+        }
+        if p.is_dir {
+            // 名字带图片扩展名的文件夹
+            self.fit_pending = false;
+            self.browse_to(p.path, true);
+        } else if let Some(d) = p.dims {
+            self.fit_window_late(d);
+        }
+    }
+
+    /// 建窗口时没等到图片尺寸（硬盘休眠、视频、HEIC）：知道后贴合一次。用户已经动过窗口就不再改
+    fn fit_window_late(&mut self, dims: (u32, u32)) {
+        if !self.fit_pending || self.gfx.is_none() {
+            return;
+        }
+        self.fit_pending = false;
+        if !self.auto_untouched() {
+            return;
+        }
+        let Some(g) = &self.gfx else { return };
+        let Some(m) = g.window.current_monitor() else { return };
+        let r = winpos::fit_image(dims, winpos::work_area(&m), m.scale_factor(), crate::view::upscale_max() as f64);
+        log::info!("按图片 {dims:?} 调整窗口 {r:?}");
+        self.auto_size = Some(PhysicalSize::new(r.w, r.h));
+        self.move_window(r);
+    }
+
+    fn move_window(&self, r: Rect) {
+        let Some(g) = &self.gfx else { return };
+        let _ = g.window.request_inner_size(PhysicalSize::new(r.w, r.h));
+        g.window.set_outer_position(PhysicalPosition::new(r.x, r.y));
+    }
+
+    /// 窗口还是按图片开的那个大小（没被手动拉伸、最大化、全屏）
+    fn auto_untouched(&self) -> bool {
+        let (Some(g), Some(a)) = (&self.gfx, self.auto_size) else { return false };
+        let s = g.window.inner_size();
+        g.window.fullscreen().is_none() && !g.window.is_maximized() && s.width.abs_diff(a.width) <= 2 && s.height.abs_diff(a.height) <= 2
+    }
+
+    /// 从按图片开的窗口回到浏览页：竖图的窄窗口放不下文件列表，换回上次浏览时的大小
+    fn leave_auto_size(&mut self) {
+        self.fit_pending = false;
+        let untouched = self.auto_untouched();
+        self.auto_size = None;
+        if untouched
+            && let Some(g) = &self.gfx
+            && let Some(m) = g.window.current_monitor()
+        {
+            let area = winpos::work_area(&m);
+            let (p, s) = (g.window.outer_position().unwrap_or_default(), g.window.inner_size());
+            let old = Rect::new(p.x, p.y, s.width, s.height);
+            match self.cfg.window {
+                Some(w) if w.maximized => g.window.set_maximized(true),
+                Some(w) if (w.w as f64) < area.w as f64 * 0.92 || (w.h as f64) < area.h as f64 * 0.92 => self.move_window(winpos::recenter(old, w.w, w.h, area)),
+                _ => {
+                    let d = winpos::default_rect(area, m.scale_factor());
+                    self.move_window(winpos::recenter(old, d.w, d.h, area));
+                }
+            }
+        }
+        self.track_window();
     }
 
     fn render(&mut self) {
@@ -3727,7 +3854,8 @@ impl App {
         }
     }
 
-    fn drag_window(&self) {
+    fn drag_window(&mut self) {
+        self.fit_pending = false;
         if let Some(g) = &self.gfx
             && g.window.fullscreen().is_none()
             && !g.window.is_maximized()
@@ -3738,6 +3866,7 @@ impl App {
 
     fn on_left_press(&mut self) {
         if let Some(dir) = self.edge_dir {
+            self.fit_pending = false;
             if let Some(g) = &self.gfx {
                 let _ = g.window.drag_resize_window(dir);
             }
@@ -4046,6 +4175,9 @@ impl App {
 
     /// 记录“还原”状态下的窗口位置与大小，退出时写入配置
     fn track_window(&mut self) {
+        if self.auto_size.is_some() {
+            return;
+        }
         let Some(g) = &self.gfx else { return };
         let w = &g.window;
         if w.is_maximized() || w.fullscreen().is_some() || w.is_minimized() == Some(true) {
@@ -4194,6 +4326,7 @@ impl ApplicationHandler<UserEvent> for App {
     fn exiting(&mut self, _el: &ActiveEventLoop) {
         self.stop_video();
         if let Some(g) = &self.gfx
+            && self.auto_size.is_none()
             && let Some(mut w) = self.last_normal
         {
             w.maximized = g.window.is_maximized();
@@ -4206,6 +4339,9 @@ impl ApplicationHandler<UserEvent> for App {
         if self.exit_requested {
             el.exit();
             return;
+        }
+        if self.auto_size.is_some() && self.screen != Screen::Viewer {
+            self.leave_auto_size();
         }
         self.tick_animation();
         if !self.pending_drop.is_empty() {
